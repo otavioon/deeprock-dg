@@ -312,8 +312,9 @@ def benchmark(
     if dry_run:
         return
 
-    # e.g. <logs_dir>/salt/tgs/erm/<execution_id>/...
-    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":")) / algorithm
+    # Same layout as before the algorithm API (<logs_dir>/<task>/<execution_id>).
+    # Callers distinguish algorithms/configs through `logs_dir` itself.
+    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
 
     if experiment_metadata is not None:

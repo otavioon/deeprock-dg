@@ -27,7 +27,10 @@ task_images = {
     # "super_resolution:seismic_super_resolution": (128, 128),
 }
 
-valid_algorithm_configs=yaml.safe_load(open("algorithm_configs.yaml", "r", encoding="utf-8"))
+DEFAULT_ALGORITHM_CONFIG = "erm_default"
+ALGORITHM_CONFIGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "algorithm_configs.yaml")
+with open(ALGORITHM_CONFIGS_FILE, "r", encoding="utf-8") as f:
+    valid_algorithm_configs = yaml.safe_load(f)
 
 def instantiate(random=False):
     model = DeepLabV3Backbone(pretrained=False)
@@ -101,7 +104,9 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--algorithm_config",
+        "--algorithm-config",
         "-a",
+        dest="algorithm_config",
         choices=list(valid_algorithm_configs.keys()),
         default="erm_default"
     )
@@ -128,12 +133,14 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     lr_str = "" if args.lr == 1e-4 else f"_lr={args.lr}"
+    # The default ERM config keeps the pre-algorithm-API folder name.
+    algo_str = "" if args.algorithm_config == DEFAULT_ALGORITHM_CONFIG else f"_algo={args.algorithm_config}"
     tasks_to_run = args.tasks
     if tasks_to_run is None:
         tasks_to_run = list(task_images.keys())
 
     algorithm = valid_algorithm_configs[args.algorithm_config]["algorithm"]
-    algorithm_kwargs = valid_algorithm_configs[args.algorithm_config].get("algorithm_kwargs", {})
+    algorithm_kwargs = dict(valid_algorithm_configs[args.algorithm_config].get("algorithm_kwargs") or {})
 
     print(f"The following tasks will be executed (in order): {tasks_to_run}")
 
@@ -157,7 +164,7 @@ if __name__ == "__main__":
                 num_samples = size_dict["num_samples"]
                 logs_dir = os.path.join(
                     "logs_fewshot",
-                    f"deeplab_{args.prediction_head}_{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}{lr_str}_subset={subset_type}__{subset_name}",
+                    f"deeplab_{args.prediction_head}_{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}{lr_str}{algo_str}_subset={subset_type}__{subset_name}",
                 )
                 try:
                     print(f"**Running {task} with DeepLabV3 + {args.prediction_head} head \n\tfreeze_backbone: {args.freeze}\n\tseed: {args.seed}\n\trandom: {args.random}\n\tsteps: {max_steps}\n\tsubset_type: {subset_type} ({subset_name})\n\tLog dir: {logs_dir}")

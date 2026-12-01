@@ -20,5 +20,5 @@ cd "$(dirname "$0")"
     --freeze-backbone \
     --devices 1 \
     --execution-id 0 \
-    --logs-dir ./logs_teste \
+    --logs-dir ./logs_teste/rsc \
     "$@"

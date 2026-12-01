@@ -18,7 +18,7 @@ for algorithm_config in $ALGORITHMS_CONFIGS; do
                 for seed in {0..2}; do 
                     for exp in $EXPS; do   
                         sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config
-                        let COUNTER++
+                        COUNTER=$((COUNTER + 1))
                     done
                 done
             done
