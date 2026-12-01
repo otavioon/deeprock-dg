@@ -1,56 +1,103 @@
-from deeprock.main import benchmark
-from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
+import argparse
+import json
 from pathlib import Path
+
 import torch
+from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
 
-available_tasks = [         # Check deeprock.main.TASKS
-    "binary_channel_identification:cigChannel",
-    "facies:aicrowd_seamai",
-    "faults:thebe",
-    "salt:tgs",
-    "seismic_attribute_computation:F3:envelope",
-    "seismic_attribute_computation:F3:semblance",
-    "super_resolution:seismic_super_resolution"
-]
+from deeprock.main import ALGORITHMS, PREDICTION_HEADS, TASKS, benchmark
 
-prediction_heads = [        # Check deeprock.main.PREDICTION_HEADS
-    "linear",
-    "mlp",
-    "aspp",
-    "pup",
-]
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Run a DeepRock benchmark with a DeepLabV3 backbone.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    # What to run
+    parser.add_argument("--task", default="salt:tgs", choices=list(TASKS), help="Task to benchmark")
+    parser.add_argument("--algorithm", default="erm", choices=list(ALGORITHMS), help="Training algorithm")
+    parser.add_argument(
+        "--algorithm-kwargs",
+        type=json.loads,
+        default=None,
+        help='Extra algorithm args as JSON, e.g. \'{"rsc_f_drop_factor": 0.33, "rsc_b_drop_factor": 0.33}\'',
+    )
+    parser.add_argument("--prediction-head", default="aspp", choices=list(PREDICTION_HEADS), help="Prediction head")
+    parser.add_argument(
+        "--stages",
+        default="train+evaluate",
+        choices=["train", "evaluate", "train+evaluate"],
+        help="Stages to run",
+    )
+    # Paths
+    parser.add_argument("--data-dir", type=Path, default=Path("/home/shared/deeprock_datasets/"), help="Root of deeprock datasets")
+    parser.add_argument("--logs-dir", type=Path, default=Path("./logs_teste"), help="Where to save logs and checkpoints")
+    # Training
+    duration = parser.add_mutually_exclusive_group()
+    duration.add_argument("--epochs", type=int, default=None, help="Number of epochs (default: 1 if --max-steps is not given)")
+    duration.add_argument("--max-steps", type=int, default=None, help="Number of training steps")
+    parser.add_argument("--learning-rate", type=float, default=1e-4, help="Learning rate")
+    parser.add_argument("--freeze-backbone", action=argparse.BooleanOptionalAction, default=True, help="Freeze the backbone")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override the task's train batch size")
+    parser.add_argument("--eval-batch-size", type=int, default=None, help="Override the task's eval batch size")
+    # Data / model
+    parser.add_argument("--norm", default="znorm", choices=["znorm", "clipnorm", "none"], help="Per-instance input normalization")
+    parser.add_argument("--model-resolution", type=int, default=16, help="Model resolution (input is padded to a multiple of it)")
+    parser.add_argument("--channels", type=int, default=3, help="Number of input channels the model expects (SFM=1, DLv3=3)")
+    # Execution
+    parser.add_argument("--accelerator", default="gpu", choices=["cpu", "gpu"], help="Accelerator")
+    parser.add_argument("--devices", type=int, default=1, help="Number of devices")
+    parser.add_argument("--execution-id", type=int, default=0, help="Execution id (also used as seed)")
+    parser.add_argument("--progress-bar-refresh-rate", type=int, default=50, help="Progress bar refresh rate (steps)")
+    parser.add_argument("--skip-completed", action="store_true", help="Skip stages already completed")
+    parser.add_argument("--debug", action="store_true", help="Debug mode (only 10 batches per stage)")
+    parser.add_argument("--fast-mode", action="store_true", help="Fast mode (single test metric, fewer checkpoints)")
+    parser.add_argument("--dry-run", action="store_true", help="Only check model instantiation")
+
+    args = parser.parse_args()
+    if args.epochs is None and args.max_steps is None:
+        args.epochs = 1
+    if args.norm == "none":
+        args.norm = None
+    return args
+
 
 def main():
+    args = parse_args()
     backbone = DeepLabV3Backbone(pretrained=False)
-    task = "salt:tgs"
-    data_dir = Path("/home/shared/deeprock_datasets/")
-    logs_dir = Path("./logs_teste")
 
     # The model is composed of backbone + adapter + prediction head. The adapter is optional and can be used to adapt the backbone features to the prediction head. If no adapter is provided, the backbone features are directly fed to the prediction head (torch.nn.Identity).
     # Thus, a forward involves: y_hat = prediction_head(backbone_adapter(backbone(x)))
     benchmark(
         backbone=backbone,
-        task=task,                      # The task to benchmark
-        data_dir=data_dir,              # Root of deeprock datasets (should contain the folders for each dataset)
-        logs_dir=logs_dir,              # Where to save the logs and checkpoints
-        algorithm="erm",                # Training algorithm (check deeprock.main.ALGORITHMS): "erm" or "rsc"
-        algorithm_kwargs=None,          # Extra algorithm args, e.g. {"rsc_f_drop_factor": 1/3, "rsc_b_drop_factor": 1/3} for RSC
-        prediction_head="aspp",         # Can be a string or a torch.nn.Module
-        backbone_adapter=None,          # A torch.nn.Module that adapts the backbone features to the prediction head. If None, the backbone features are directly fed to the prediction head (torch.nn.Identity).
-        epochs=1,                       # Number of epochs to train the model
-        learning_rate=1e-4,             # Learning rate for the optimizer
-        optimizer=torch.optim.Adam,     # Optimizer class to use for training
-        model_resolution=16,            # Resolution of the model   
-        channels=3,                     # Number of channels that model expects as input (SFM=1, DLv3=3)
-        freeze_backbone=True,           # Whether to freeze the backbone during training (True or False)
-        norm="znorm",                   # Normalization to apply to the input data. It is applyed per-instance
-        accelerator="gpu",              # Accelerator to use for training (cpu, gpu, tpu, etc.)
-        devices=1,                      # Numeber of accelerators to use for training (1, 2, 4, etc. GPUS)
-        progress_bar_refresh_rate=50,   # How often to refresh the progress bar (in steps)
-        stages="train+evaluate",        # Control the training process. Can be "train", "evaluate" or "train+evaluate".
-        skip_completed=False,           # Whether to skip the training/evaluation if the model has already been trained and evaluated (True or False)  
+        task=args.task,                                         # The task to benchmark (check deeprock.main.TASKS)
+        data_dir=args.data_dir,                                 # Root of deeprock datasets (should contain the folders for each dataset)
+        logs_dir=args.logs_dir,                                 # Where to save the logs and checkpoints
+        algorithm=args.algorithm,                               # Training algorithm (check deeprock.main.ALGORITHMS)
+        algorithm_kwargs=args.algorithm_kwargs,                 # Extra algorithm args
+        prediction_head=args.prediction_head,                   # Can be a string or a torch.nn.Module
+        backbone_adapter=None,                                  # Adapts backbone features to the prediction head. If None, features are fed directly.
+        epochs=args.epochs,                                     # Number of epochs (mutually exclusive with max_steps)
+        max_steps=args.max_steps,                               # Number of steps (mutually exclusive with epochs)
+        learning_rate=args.learning_rate,                       # Learning rate for the optimizer
+        optimizer=torch.optim.Adam,                             # Optimizer class to use for training
+        model_resolution=args.model_resolution,                 # Resolution of the model
+        channels=args.channels,                                 # Number of channels that model expects as input (SFM=1, DLv3=3)
+        freeze_backbone=args.freeze_backbone,                   # Whether to freeze the backbone during training
+        norm=args.norm,                                         # Normalization applied per-instance to the input data
+        batch_size=args.batch_size,                             # Override task train batch size
+        eval_batch_size=args.eval_batch_size,                   # Override task eval batch size
+        accelerator=args.accelerator,                           # Accelerator to use for training
+        devices=args.devices,                                   # Number of accelerators to use
+        execution_id=args.execution_id,                         # Execution id (seed)
+        progress_bar_refresh_rate=args.progress_bar_refresh_rate,  # How often to refresh the progress bar (in steps)
+        stages=args.stages,                                     # "train", "evaluate" or "train+evaluate"
+        skip_completed=args.skip_completed,                     # Skip training/evaluation already completed
+        debug_mode=args.debug,                                  # Limit to 10 batches per stage
+        fast_mode=args.fast_mode,                               # Single test metric, fewer checkpoints
+        dry_run=args.dry_run,                                   # Only check model instantiation
     )
-    
+
 
 if __name__ == "__main__":
     main()
