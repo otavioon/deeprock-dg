@@ -218,3 +218,5 @@ data_2/
 tasks/channel_identification/cigChannel/check_data.ipynb
 utils/logs/
 *logs*/
+seismic-datasets/
+.cache/
