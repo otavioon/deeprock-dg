@@ -1,15 +1,16 @@
 #!/bin/bash
-# RSC (Representation Self-Challenging) on salt:tgs, with the paper/DomainBed
+# RSC (Representation Self-Challenging) on facies:aicrowd_seamai, with the paper/DomainBed
 # default drop factors (1/3 of feature channels, 1/3 of the batch).
+# warmup_epochs: number of initial epochs trained as plain ERM before RSC starts.
 # Extra args are forwarded (and override the ones below), e.g.:
 #   ./test_deeprock_rsc.sh --task faults:thebe --debug
 
 cd "$(dirname "$0")"
 
 ./test_deeprock.sh \
-    --task salt:tgs \
+    --task facies:aicrowd_seamai \
     --algorithm rsc \
-    --algorithm-kwargs '{"rsc_f_drop_factor": 0.3333, "rsc_b_drop_factor": 0.3333}' \
+    --algorithm-kwargs '{"rsc_f_drop_factor": 0.3333, "rsc_b_drop_factor": 0.3333, "warmup_epochs": 5}' \
     --prediction-head aspp \
     --epochs 100 \
     --learning-rate 1e-4 \

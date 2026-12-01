@@ -64,7 +64,7 @@ def parse_args():
 
 def main():
     args = parse_args()
-    backbone = DeepLabV3Backbone(pretrained=False)
+    backbone = DeepLabV3Backbone(pretrained=True)
 
     # The model is composed of backbone + adapter + prediction head. The adapter is optional and can be used to adapt the backbone features to the prediction head. If no adapter is provided, the backbone features are directly fed to the prediction head (torch.nn.Identity).
     # Thus, a forward involves: y_hat = prediction_head(backbone_adapter(backbone(x)))

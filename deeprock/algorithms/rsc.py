@@ -37,12 +37,28 @@ class RSC(Algorithm):
         num_domains: int = 1,
         rsc_f_drop_factor: float = 1.0 / 3.0,
         rsc_b_drop_factor: float = 1.0 / 3.0,
+        warmup_epochs: int = 0,
     ):
+        """
+        Parameters
+        ----------
+        rsc_f_drop_factor : float
+            Fraction of feature channels muted (per sample).
+        rsc_b_drop_factor : float
+            Fraction of the batch (most affected samples) that keeps the mask.
+        warmup_epochs : int
+            Number of initial epochs trained with plain ERM before RSC starts
+            (epochs 0 .. warmup_epochs - 1 are ERM).
+        """
         super().__init__(
             model=model,
             num_domains=num_domains,
             use_unlabeled=False,
         )
+
+        if warmup_epochs < 0:
+            raise ValueError("warmup_epochs must be >= 0.")
+        self.warmup_epochs = warmup_epochs
 
         if not 0.0 <= rsc_f_drop_factor <= 1.0:
             raise ValueError("rsc_f_drop_factor must be in [0, 1].")
@@ -98,7 +114,14 @@ class RSC(Algorithm):
         unlabeled_domain_batches: Optional[DomainBatch] = None,
         batch_idx: Optional[int] = None,
     ):
-        x, y, _ = merge_domain_batches(domain_batches)
+        batch = merge_domain_batches(domain_batches)
+
+        # Warmup: behave exactly like ERM.
+        if self.current_epoch < self.warmup_epochs:
+            loss = self.model._single_step(batch, batch_idx or 0, step_name="train")
+            return {"loss": loss, "rsc_active": torch.zeros((), device=loss.device)}
+
+        x, y, _ = batch
         y = self.model._prepare_target(y)
         dims = x.shape[-2:]
 
@@ -148,6 +171,7 @@ class RSC(Algorithm):
 
         return {
             "loss": loss,
+            "rsc_active": torch.ones((), device=loss.device),
             "rsc_mean_mask": mask.detach().mean(),
             "rsc_mean_change": changes.detach().mean(),
         }
