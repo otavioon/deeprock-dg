@@ -1,0 +1,9 @@
+erm_default:
+  algorithm: erm
+
+rsc_default:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5

@@ -13,19 +13,21 @@ import torch.nn.functional as F
 import timm.models.vision_transformer
 import torch
 from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
+import yaml
 
 
 task_images = {
-    # "facies:aicrowd_seamai": (1008, 592),
+    "facies:aicrowd_seamai": (1008, 592),
     # "binary_channel_identification:cigChannel": (256, 256),
     # "channel_identification:cigChannel": (256, 256),
     # "faults:thebe": (96, 96),
     # "salt:tgs": (112, 112),
-    "seismic_attribute_computation:F3:envelope": (256, 704),
-    "seismic_attribute_computation:F3:semblance": (256, 704),
+    # "seismic_attribute_computation:F3:envelope": (256, 704),
+    # "seismic_attribute_computation:F3:semblance": (256, 704),
     # "super_resolution:seismic_super_resolution": (128, 128),
 }
 
+valid_algorithm_configs=yaml.safe_load(open("algorithm_configs.yaml", "r", encoding="utf-8"))
 
 def instantiate(random=False):
     model = DeepLabV3Backbone(pretrained=False)
@@ -60,7 +62,6 @@ def adapter(
     else:  # regression and segmentation use patch tokens and not CLS tokens
         pass
     return x
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -99,6 +100,13 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
+        "--algorithm_config",
+        "-a",
+        choices=list(valid_algorithm_configs.keys()),
+        default="erm_default"
+    )
+
+    parser.add_argument(
         '--subset_type',
         nargs="+",
         required=False,
@@ -123,6 +131,9 @@ if __name__ == "__main__":
     tasks_to_run = args.tasks
     if tasks_to_run is None:
         tasks_to_run = list(task_images.keys())
+
+    algorithm = valid_algorithm_configs[args.algorithm_config]["algorithm"]
+    algorithm_kwargs = valid_algorithm_configs[args.algorithm_config].get("algorithm_kwargs", {})
 
     print(f"The following tasks will be executed (in order): {tasks_to_run}")
 
@@ -163,6 +174,8 @@ if __name__ == "__main__":
                         task=task,
                         data_dir="/tatu/unicamp_spfm/datasets/DeepRock",
                         logs_dir=logs_dir,
+                        algorithm=algorithm,
+                        algorithm_kwargs=algorithm_kwargs,
                         prediction_head=args.prediction_head.replace("-regression", ""),
                         backbone_adapter = None,
                         max_steps = max_steps,

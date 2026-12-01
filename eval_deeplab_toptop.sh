@@ -18,8 +18,8 @@ HEAD="aspp"
 SCRIPT=""
 LR="1e-4"
 # TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
-# TASKS=("facies:aicrowd_seamai")
-TASKS=("seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance")
+TASKS=("facies:aicrowd_seamai")
+# TASKS=("seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance")
 
 usage() {
     cat <<EOF
@@ -33,7 +33,7 @@ Options:
                     2: Random       + FT
                     3: Random       + Freeze
   --eval regular|fewshot    Evaluation type (default: regular)
-  --head aspp|linear        Head used (default: aspp)
+  --head aspp|linear|mlp-regression|linear-regression        Head used (default: aspp)
   --lr   FLOAT              Learning rate (default: 1e-4)
   -h, --help                Show this help
 EOF

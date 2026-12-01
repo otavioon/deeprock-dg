@@ -1,14 +1,25 @@
 #!/bin/bash
 
+# LRS="1e-4 1e-3"
+# ETYPES="regular fewshot"
+# EXPS="0 1 2"
+# HEADS="aspp linear mlp-regression linear-regression"
+LRS="1e-3"
+ETYPES="regular"
+EXPS="0"        # Only 0=FT+Pretrain
+HEADS="aspp"
+ALGORITHMS_CONFIGS="erm_default rsc_default"
+
 COUNTER=0
-for etype in "fewshot"; do
-    for lr in "1e-4" "1e-3"; do
-        for head in "mlp-regression" "linear-regression"; do 
-            for seed in {0..2}; do 
-                # I removed experiment 3 due to random+freeze exp (means nothing)
-                for exp in {0..3}; do   
-                    sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr
-                    let COUNTER++
+for algorithm_config in $ALGORITHMS_CONFIGS; do
+    for etype in $ETYPES; do
+        for lr in $LRS; do
+            for head in $HEADS; do 
+                for seed in {0..2}; do 
+                    for exp in $EXPS; do   
+                        sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config
+                        let COUNTER++
+                    done
                 done
             done
         done
