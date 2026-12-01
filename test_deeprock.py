@@ -33,6 +33,8 @@ def main():
         task=task,                      # The task to benchmark
         data_dir=data_dir,              # Root of deeprock datasets (should contain the folders for each dataset)
         logs_dir=logs_dir,              # Where to save the logs and checkpoints
+        algorithm="erm",                # Training algorithm (check deeprock.main.ALGORITHMS): "erm" or "rsc"
+        algorithm_kwargs=None,          # Extra algorithm args, e.g. {"rsc_f_drop_factor": 1/3, "rsc_b_drop_factor": 1/3} for RSC
         prediction_head="aspp",         # Can be a string or a torch.nn.Module
         backbone_adapter=None,          # A torch.nn.Module that adapts the backbone features to the prediction head. If None, the backbone features are directly fed to the prediction head (torch.nn.Identity).
         epochs=1,                       # Number of epochs to train the model

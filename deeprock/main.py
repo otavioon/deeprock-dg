@@ -23,6 +23,7 @@ from deeprock.tasks import (
     SuperResolutionTask,
 )
 from deeprock.model import DeepRockModel
+from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
@@ -63,9 +64,11 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
 }
 
 
-ALGORITHMS: Dict[str, type] = {
-    "erm": DeepRockModel,
+ALGORITHMS: Dict[str, Callable[..., Algorithm]] = {
+    "erm": ERM,
+    "rsc": RSC,
 }
+
 
 @contextmanager
 def mark_done(done_file: str):
@@ -144,7 +147,8 @@ def benchmark(
     task: str,
     data_dir: PathLike,
     logs_dir: PathLike,
-    algorithm: Literal["erm"] = "erm",
+    algorithm: Literal["erm", "rsc"] = "erm",
+    algorithm_kwargs: Optional[Dict[str, Any]] = None,
     prediction_head: Union[
         Literal["linear", "mlp", "aspp", "pup"], nn.Module
     ] = "linear",
@@ -281,7 +285,7 @@ def benchmark(
         raise ValueError(
             f"Invalid algorithm: {algorithm}! Algorithm must be one of the following: {', '.join(ALGORITHMS)}"
         )
-    
+
     model = model_cls(
         backbone=backbone,
         prediction_head=prediction_head,
@@ -296,19 +300,20 @@ def benchmark(
         bsds_path=bsds_path,
     )
 
-    algorithm = algorithm_cls(
+    # The algorithm encapsulates the model and defines how it is trained.
+    # Validation/test/checkpoint selection are delegated to the model.
+    algorithm_module = algorithm_cls(
         model=model,
         num_domains=deeprock_task.num_domains,
+        **(algorithm_kwargs or {}),
     )
-
-
-    
 
     # Dry run only checks model instantiation and compatibility with input
     if dry_run:
         return
 
-    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
+    # e.g. <logs_dir>/salt/tgs/erm/<execution_id>/...
+    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":")) / algorithm
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
 
     if experiment_metadata is not None:
@@ -355,7 +360,7 @@ def benchmark(
                     debug_mode=debug_mode,
                     progress_bar_refresh_rate=progress_bar_refresh_rate,
                     deeprock_task=deeprock_task,
-                    model=model,
+                    model=algorithm_module,
                     ckpt_dir=ckpt_dir,
                     fast_mode=fast_mode,
                 )
@@ -383,7 +388,7 @@ def benchmark(
                     precision=precision,
                     execution_id=execution_id,
                     deeprock_task=deeprock_task,
-                    model=model,
+                    model=algorithm_module,
                     ckpt_dir=ckpt_dir,
                 )
 

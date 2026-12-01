@@ -130,13 +130,22 @@ class DeepRockModel(L.LightningModule):
             The output data from the forward pass.
         """
         dims = x.shape[-2:]  # H, W
-        x = (
+        x = self.forward_features(x)
+        x = self.forward_head(x, dims)
+        return x
+
+    def forward_features(self, x: torch.Tensor) -> torch.Tensor:
+        """Backbone (+ adapter) forward. Returns the features fed to the
+        prediction head."""
+        return (
             self.backbone(x)
             if self.adapter is None
             else self.adapter(self.backbone, x, self.task_type)
         )
-        x = self.prediction_head(x, dims)
-        return x
+
+    def forward_head(self, features: torch.Tensor, dims) -> torch.Tensor:
+        """Prediction head forward. `dims` is the (H, W) of the input."""
+        return self.prediction_head(features, dims)
 
     def _compute_metrics(
         self, y_hat: torch.Tensor, y: torch.Tensor, step_name: str
@@ -271,10 +280,20 @@ class DeepRockModel(L.LightningModule):
                 y_hat.unsqueeze(0) if y_hat.ndim == 3 else y_hat
             )  # unsqueeze batch_dim
 
+        y = self._prepare_target(y)
+        loss = self._loss_func(y_hat, y)
+        self._log_step(loss, y_hat, y, step_name)
+        return loss
+
+    def _prepare_target(self, y: torch.Tensor) -> torch.Tensor:
         if self.task_type in ["regression", "binary"]:  # check if it is needed
             y = y.unsqueeze(1) if y.ndim == 3 else y
-        loss = self._loss_func(y_hat, y)
+        return y
 
+    def _log_step(
+        self, loss: torch.Tensor, y_hat: torch.Tensor, y: torch.Tensor, step_name: str
+    ) -> None:
+        """Log the step loss and metrics, and update the running train loss."""
         self.log(
             f"{step_name}_loss",
             loss,
@@ -301,8 +320,6 @@ class DeepRockModel(L.LightningModule):
                 sync_dist=True,  # Add sync_dist parameter and set always true
                 batch_size=len(y),
             )
-
-        return loss
 
     def training_step(self, batch: torch.Tensor, batch_idx: int):
         return self._single_step(batch, batch_idx, step_name="train")
