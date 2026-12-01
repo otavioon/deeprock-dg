@@ -63,6 +63,10 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
 }
 
 
+ALGORITHMS: Dict[str, type] = {
+    "erm": DeepRockModel,
+}
+
 @contextmanager
 def mark_done(done_file: str):
     try:
@@ -140,6 +144,7 @@ def benchmark(
     task: str,
     data_dir: PathLike,
     logs_dir: PathLike,
+    algorithm: Literal["erm"] = "erm",
     prediction_head: Union[
         Literal["linear", "mlp", "aspp", "pup"], nn.Module
     ] = "linear",
@@ -271,6 +276,12 @@ def benchmark(
         learning_rate = tuple(learning_rate)  # type: ignore
 
     model_cls = BSDSInference if task == "faults:thebe" else DeepRockModel
+    algorithm_cls = ALGORITHMS.get(algorithm)
+    if algorithm_cls is None:
+        raise ValueError(
+            f"Invalid algorithm: {algorithm}! Algorithm must be one of the following: {', '.join(ALGORITHMS)}"
+        )
+    
     model = model_cls(
         backbone=backbone,
         prediction_head=prediction_head,
@@ -284,6 +295,14 @@ def benchmark(
         optimizer=optimizer,
         bsds_path=bsds_path,
     )
+
+    algorithm = algorithm_cls(
+        model=model,
+        num_domains=deeprock_task.num_domains,
+    )
+
+
+    
 
     # Dry run only checks model instantiation and compatibility with input
     if dry_run:

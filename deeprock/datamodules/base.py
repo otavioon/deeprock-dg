@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, Optional, Tuple, Any, List
+from typing import Literal, Optional, OrderedDict, Tuple, Any, List
 from collections import defaultdict
 from itertools import cycle
 import torch
@@ -215,6 +215,55 @@ class DeepRockDataset(SimpleDataset):
         )
 
 
+DomainBatch = OrderedDict[str, Tuple[torch.Tensor, torch.Tensor]]
+
+
+class MultiDomainFiniteLoader:
+    """
+    A finite loader that combines multiple domain-specific DataLoaders.
+    Once a domain is exhausted, it returns an empty list for that domain.
+    """
+
+    def __init__(self, domain_loaders: OrderedDict[str, DataLoader]):
+        """
+        Parameters
+        ----------
+        domain_loaders : OrderedDict
+            A dictionary mapping domain names to PyTorch DataLoaders.
+        """
+        self.domain_iterators = OrderedDict(
+            (domain, iter(loader)) for domain, loader in domain_loaders.items()
+        )
+
+        self.active_domains = set(self.domain_iterators.keys())
+
+    def __iter__(self):
+        while self.active_domains:
+            batch = {}
+            newly_exhausted = []
+
+            for domain in self.domain_iterators.keys():
+                if domain not in self.active_domains:
+                    batch[domain] = []
+                    continue
+
+                try:
+                    batch[domain] = next(self.domain_iterators[domain])
+                except StopIteration:
+                    batch[domain] = []
+                    newly_exhausted.append(domain)
+
+            # Remove newly exhausted domains after the loop to avoid mutation during iteration
+            for domain in newly_exhausted:
+                self.active_domains.remove(domain)
+
+            # Stop if all remaining domains are now exhausted
+            if all(len(v) == 0 for v in batch.values()):
+                break
+
+            yield batch
+
+
 class DeepRockDataModule(L.LightningDataModule):
     AVAILABLE_DATASETS = None
     norm_label = False
@@ -238,6 +287,7 @@ class DeepRockDataModule(L.LightningDataModule):
         train_subset_size: Optional[int] = None,
         train_subset_kwargs: Optional[dict] = None,
         drop_last_train: bool = True,
+        num_domains: int = 1,
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
@@ -259,6 +309,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self.train_subset_size = train_subset_size
         self.train_subset_kwargs = train_subset_kwargs or {}
         self.drop_last_train = drop_last_train
+        self.num_domains = num_domains
         if self.train_subset_type is not None:
             if self.train_subset_size is None:
                 raise ValueError(
@@ -274,8 +325,9 @@ class DeepRockDataModule(L.LightningDataModule):
         self.val_dataset = self.get_dataset("val")
         self.test_dataset = self.get_dataset("test")
 
+
     def train_dataloader(self):
-        return DataLoader(
+        dataloader = DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
             num_workers=10,
@@ -283,9 +335,12 @@ class DeepRockDataModule(L.LightningDataModule):
             drop_last=self.drop_last_train,
             shuffle=True,
         )
+        loaders = OrderedDict([(self.dataset, iter(dataloader))])
+        return MultiDomainFiniteLoader(loaders)
+    
 
     def val_dataloader(self):
-        return DataLoader(
+        dataloader = DataLoader(
             self.val_dataset,
             batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
             num_workers=10,
@@ -293,9 +348,11 @@ class DeepRockDataModule(L.LightningDataModule):
             drop_last=False,
             shuffle=False,
         )
+        loaders = OrderedDict([(self.dataset, iter(dataloader))])
+        return MultiDomainFiniteLoader(loaders)
 
     def test_dataloader(self):
-        return DataLoader(
+        dataloader =  DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,
             num_workers=10,
@@ -303,6 +360,8 @@ class DeepRockDataModule(L.LightningDataModule):
             drop_last=False,
             shuffle=False,
         )
+        loaders = OrderedDict([(self.dataset, iter(dataloader))])
+        return MultiDomainFiniteLoader(loaders)
 
     def get_subset(self, dataset: DeepRockDataset) -> DeepRockDataset:
         if self.train_subset_type == "random":

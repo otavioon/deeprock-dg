@@ -44,6 +44,7 @@ class DeepRockTask:
         self.default_metric = None
         datamodule_kwargs["root_dir"] = datamodule_kwargs.pop("data_dir")
         self.datamodule_kwargs = datamodule_kwargs
+        self.num_domains = datamodule_kwargs.get("num_domains", 1)
 
     def setup(self):
         self.datamodule = self.datamodule_cls(
