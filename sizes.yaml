@@ -1,0 +1,200 @@
+- dataset: binary_channel_identification:cigChannel
+  train_samples: 143360
+  batch_size: 128
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 1
+    - name: perc=1
+      num_samples: 1433
+      total_batches: 11
+    - name: perc=5
+      num_samples: 7168
+      total_batches: 56
+    - name: perc=10
+      num_samples: 14336
+      total_batches: 112
+    - name: perc=50
+      num_samples: 71680
+      total_batches: 560
+    - name: perc=100
+      num_samples: 143360
+      total_batches: 1120
+- dataset: channel_identification:cigChannel
+  train_samples: 143360
+  batch_size: 128
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 1
+    - name: perc=1
+      num_samples: 1433
+      total_batches: 11
+    - name: perc=5
+      num_samples: 7168
+      total_batches: 56
+    - name: perc=10
+      num_samples: 14336
+      total_batches: 112
+    - name: perc=50
+      num_samples: 71680
+      total_batches: 560
+    - name: perc=100
+      num_samples: 143360
+      total_batches: 1120
+- dataset: facies:aicrowd_seamai
+  train_samples: 1121
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 11
+      total_batches: 2
+    - name: perc=5
+      num_samples: 56
+      total_batches: 7
+    - name: perc=10
+      num_samples: 112
+      total_batches: 14
+    - name: perc=50
+      num_samples: 560
+      total_batches: 70
+    - name: perc=100
+      num_samples: 1121
+      total_batches: 141
+- dataset: faults:thebe
+  train_samples: 181029
+  batch_size: 1024
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 1
+    - name: perc=1
+      num_samples: 1810
+      total_batches: 2
+    - name: perc=5
+      num_samples: 9051
+      total_batches: 9
+    - name: perc=10
+      num_samples: 18103
+      total_batches: 18
+    - name: perc=50
+      num_samples: 90514
+      total_batches: 89
+    - name: perc=100
+      num_samples: 181029
+      total_batches: 177
+- dataset: salt:tgs
+  train_samples: 2800
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 28
+      total_batches: 4
+    - name: perc=5
+      num_samples: 140
+      total_batches: 18
+    - name: perc=10
+      num_samples: 280
+      total_batches: 35
+    - name: perc=50
+      num_samples: 1400
+      total_batches: 175
+    - name: perc=100
+      num_samples: 2800
+      total_batches: 350
+- dataset: seismic_attribute_computation:F3:envelope
+  train_samples: 351
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 4
+      total_batches: 1
+    - name: perc=5
+      num_samples: 18
+      total_batches: 3
+    - name: perc=10
+      num_samples: 35
+      total_batches: 5
+    - name: perc=50
+      num_samples: 176
+      total_batches: 22
+    - name: perc=100
+      num_samples: 351
+      total_batches: 44
+- dataset: seismic_attribute_computation:F3:semblance
+  train_samples: 351
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 4
+      total_batches: 1
+    - name: perc=5
+      num_samples: 18
+      total_batches: 3
+    - name: perc=10
+      num_samples: 35
+      total_batches: 5
+    - name: perc=50
+      num_samples: 176
+      total_batches: 22
+    - name: perc=100
+      num_samples: 351
+      total_batches: 44
+- dataset: super_resolution:seismic_super_resolution
+  train_samples: 2240
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 22
+      total_batches: 3
+    - name: perc=5
+      num_samples: 112
+      total_batches: 14
+    - name: perc=10
+      num_samples: 224
+      total_batches: 28
+    - name: perc=50
+      num_samples: 1120
+      total_batches: 140
+    - name: perc=100
+      num_samples: 2240
+      total_batches: 280
