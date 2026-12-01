@@ -25,6 +25,7 @@ from deeprock.tasks import (
 from deeprock.model import DeepRockModel
 from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
+from deeprock.outputs import output_log_paths, using_redirected_outputs
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
@@ -182,6 +183,7 @@ def benchmark(
     dry_run: bool = False,
     fast_mode: bool = False,
     bsds_path: PathLike = None,
+    log_outputs: bool = True,
 ):
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
@@ -317,81 +319,96 @@ def benchmark(
     logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
 
-    if experiment_metadata is not None:
-        config_dir = logs_dir / str(execution_id) / "config.yaml"
-        config_dir.parent.mkdir(parents=True, exist_ok=True)
-        with open(config_dir, "w") as f:
-            f.write(experiment_metadata)
-        print(f"Experiment metadata saved to {config_dir}")
-    # Set seed as same as the execution_id
-    L.seed_everything(execution_id, workers=True)
-    train_start_file = logs_dir / str(execution_id) / "TRAIN_START"
-    train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
-    evaluate_done_file = logs_dir / str(execution_id) / "EVALUATE_DONE"
+    run_dir = logs_dir / str(execution_id)
+    # Tee stdout/stderr into <run_dir>/outputs/{stdout,stderr}_<stages>_<timestamp>.log
+    # (terminal output is unchanged).
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stdout_path, stderr_path = output_log_paths(
+        run_dir / "outputs", f"{stages.replace('+', '_')}_{timestamp}"
+    )
+    with using_redirected_outputs(
+        output_path=stdout_path,
+        error_path=stderr_path,
+        mode="w",
+        ignore=not log_outputs,
+    ):
+        if log_outputs:
+            print(f"Logging stdout to {stdout_path} and stderr to {stderr_path}")
+        if experiment_metadata is not None:
+            config_dir = logs_dir / str(execution_id) / "config.yaml"
+            config_dir.parent.mkdir(parents=True, exist_ok=True)
+            with open(config_dir, "w") as f:
+                f.write(experiment_metadata)
+            print(f"Experiment metadata saved to {config_dir}")
+        # Set seed as same as the execution_id
+        L.seed_everything(execution_id, workers=True)
+        train_start_file = logs_dir / str(execution_id) / "TRAIN_START"
+        train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
+        evaluate_done_file = logs_dir / str(execution_id) / "EVALUATE_DONE"
 
-    if stages in ["train", "train+evaluate"]:
-        if train_done_file.exists() and skip_completed:
-            print(
-                f"Training already completed for execution_id {execution_id}. Skipping training..."
-            )
-        else:
-            if train_done_file.exists():
+        if stages in ["train", "train+evaluate"]:
+            if train_done_file.exists() and skip_completed:
                 print(
-                    f"Training already completed for execution_id {execution_id}. Re-running training..."
+                    f"Training already completed for execution_id {execution_id}. Skipping training..."
                 )
-                train_done_file.unlink(
-                    missing_ok=True
-                )  # Remove the TRAIN_DONE file to allow re-running training
-            # As train changes, we need to remove the EVALUATE_DONE file to allow re-running evaluation
-            evaluate_done_file.unlink(
-                missing_ok=True
-            )  # Remove the EVALUATE_DONE file to allow re-running evaluation
-            with mark_done(train_start_file):
-                pass # Log execution start
-
-            with mark_done(train_done_file):
-                train(
-                    logs_dir=logs_dir,
-                    epochs=epochs,
-                    max_steps=max_steps,
-                    accelerator=accelerator,
-                    devices=devices,
-                    precision=precision,
-                    execution_id=execution_id,
-                    debug_mode=debug_mode,
-                    progress_bar_refresh_rate=progress_bar_refresh_rate,
-                    deeprock_task=deeprock_task,
-                    model=algorithm_module,
-                    ckpt_dir=ckpt_dir,
-                    fast_mode=fast_mode,
-                )
-
-    if stages in ["evaluate", "train+evaluate"]:
-        if evaluate_done_file.exists() and skip_completed:
-            print(
-                f"Evaluation already completed for execution_id {execution_id}. Skipping evaluation..."
-            )
-        else:
-            if evaluate_done_file.exists():
-                print(
-                    f"Evaluation already completed for execution_id {execution_id}. Re-running evaluation..."
-                )
+            else:
+                if train_done_file.exists():
+                    print(
+                        f"Training already completed for execution_id {execution_id}. Re-running training..."
+                    )
+                    train_done_file.unlink(
+                        missing_ok=True
+                    )  # Remove the TRAIN_DONE file to allow re-running training
+                # As train changes, we need to remove the EVALUATE_DONE file to allow re-running evaluation
                 evaluate_done_file.unlink(
                     missing_ok=True
                 )  # Remove the EVALUATE_DONE file to allow re-running evaluation
+                with mark_done(train_start_file):
+                    pass # Log execution start
 
-            # Evaluate Checkpoints
-            with mark_done(evaluate_done_file):
-                evaluate(
-                    logs_dir=logs_dir,
-                    accelerator=accelerator,
-                    devices=devices,
-                    precision=precision,
-                    execution_id=execution_id,
-                    deeprock_task=deeprock_task,
-                    model=algorithm_module,
-                    ckpt_dir=ckpt_dir,
+                with mark_done(train_done_file):
+                    train(
+                        logs_dir=logs_dir,
+                        epochs=epochs,
+                        max_steps=max_steps,
+                        accelerator=accelerator,
+                        devices=devices,
+                        precision=precision,
+                        execution_id=execution_id,
+                        debug_mode=debug_mode,
+                        progress_bar_refresh_rate=progress_bar_refresh_rate,
+                        deeprock_task=deeprock_task,
+                        model=algorithm_module,
+                        ckpt_dir=ckpt_dir,
+                        fast_mode=fast_mode,
+                    )
+
+        if stages in ["evaluate", "train+evaluate"]:
+            if evaluate_done_file.exists() and skip_completed:
+                print(
+                    f"Evaluation already completed for execution_id {execution_id}. Skipping evaluation..."
                 )
+            else:
+                if evaluate_done_file.exists():
+                    print(
+                        f"Evaluation already completed for execution_id {execution_id}. Re-running evaluation..."
+                    )
+                    evaluate_done_file.unlink(
+                        missing_ok=True
+                    )  # Remove the EVALUATE_DONE file to allow re-running evaluation
+
+                # Evaluate Checkpoints
+                with mark_done(evaluate_done_file):
+                    evaluate(
+                        logs_dir=logs_dir,
+                        accelerator=accelerator,
+                        devices=devices,
+                        precision=precision,
+                        execution_id=execution_id,
+                        deeprock_task=deeprock_task,
+                        model=algorithm_module,
+                        ckpt_dir=ckpt_dir,
+                    )
 
 
 def train(
