@@ -249,10 +249,16 @@
       <div class="side-title">Views <span class="count" id="view-count"></span></div>
       <div class="row">
         <select class="select" id="view-select" aria-label="Load a saved view" style="flex:1;min-width:0"></select>
-        <button class="btn" id="view-save" title="Save the current log folders, runs and panes as a view">Save</button>
-        <button class="btn ghost icon" id="view-delete" title="Delete the selected view" aria-label="Delete the selected view"></button>
+        <button class="btn ghost" id="view-delete" type="button" title="Delete the selected view" aria-label="Delete the selected view"></button>
       </div>
+      <form class="row" id="view-save-form" autocomplete="off" style="margin-top:6px">
+        <input class="input" id="view-name" placeholder="View name" aria-label="View name" maxlength="80">
+        <button class="btn" id="view-save" type="submit" title="Save the current log folders, runs and panes under this name">Save</button>
+      </form>
       <div class="msg" id="view-msg"></div>
+      <div class="row" id="link-box" hidden style="margin-top:6px">
+        <input class="input" id="link-text" readonly aria-label="Link to this view">
+      </div>
     </div>
     <div class="side-section">
       <div class="side-title">Log folders</div>
@@ -1095,6 +1101,8 @@ function renderViews() {
   select.value = savedViews.some(v => v.name === state.currentView) ? state.currentView : "";
   $("#view-count").textContent = savedViews.length ? `${savedViews.length} saved` : "";
   $("#view-delete").disabled = !select.value;
+  const input = $("#view-name");
+  if (document.activeElement !== input && state.currentView) input.value = state.currentView;
 }
 
 async function loadViews() {
@@ -1102,10 +1110,34 @@ async function loadViews() {
   catch (e) { viewMessage(`Could not load views: ${e.message}`, true); }
 }
 
-async function saveView() {
-  const name = (window.prompt("Save the current folders, runs and panes as view:", state.currentView || "") || "").trim();
-  if (!name) return;
-  if (savedViews.some(v => v.name === name) && name !== state.currentView && !window.confirm(`Replace the view "${name}"?`)) return;
+// Buttons that need a second click to confirm (instead of window.confirm,
+// which embedded browsers such as VS Code's preview silently block).
+const pendingConfirm = {};
+function needsConfirm(button, key, label) {
+  if (pendingConfirm[key] && Date.now() - pendingConfirm[key].at < 5000) {
+    clearTimeout(pendingConfirm[key].timer);
+    delete pendingConfirm[key];
+    return false;                       // second click: go ahead
+  }
+  const original = button.dataset.label || button.textContent;
+  button.dataset.label = original;
+  const restore = () => { delete pendingConfirm[key]; if (button.dataset.label) button.replaceChildren(document.createTextNode(button.dataset.label)); if (key === "delete") button.replaceChildren(xIcon()); };
+  pendingConfirm[key] = { at: Date.now(), timer: setTimeout(restore, 5000) };
+  button.replaceChildren(document.createTextNode(label));
+  return true;                          // first click: ask
+}
+
+async function saveView(event) {
+  if (event) event.preventDefault();
+  const input = $("#view-name"), button = $("#view-save");
+  const name = input.value.trim();
+  if (!name) { viewMessage("Type a name for the view, then Save.", true); input.focus(); return; }
+  const exists = savedViews.some(v => v.name === name);
+  if (exists && name !== state.currentView && needsConfirm(button, "save", "Replace?")) {
+    viewMessage(`A view "${name}" exists: click "Replace?" to overwrite it.`);
+    return;
+  }
+  button.replaceChildren(document.createTextNode("Save"));
   try {
     savedViews = (await apiPost("api/views", { name, view: captureView() })).views;
     state.currentView = name; save(); renderViews();
@@ -1115,7 +1147,12 @@ async function saveView() {
 
 async function deleteView() {
   const name = $("#view-select").value;
-  if (!name || !window.confirm(`Delete the view "${name}"?`)) return;
+  if (!name) return;
+  if (needsConfirm($("#view-delete"), "delete", "Delete?")) {
+    viewMessage(`Click "Delete?" to delete the view "${name}".`);
+    return;
+  }
+  $("#view-delete").replaceChildren(xIcon());
   try {
     savedViews = (await apiPost("api/delete_view", { name })).views;
     if (state.currentView === name) { state.currentView = null; save(); }
@@ -1204,13 +1241,20 @@ function init() {
   $("#refresh").addEventListener("change", e => { state.refresh = +e.target.value; save(); schedule(); });
   $("#refresh-now").addEventListener("click", refreshAll);
   $("#view-select").addEventListener("change", e => { $("#view-delete").disabled = !e.target.value; if (e.target.value) applyView(e.target.value); });
-  $("#view-save").addEventListener("click", saveView);
+  $("#view-save-form").addEventListener("submit", saveView);
   $("#view-delete").addEventListener("click", deleteView);
   $("#view-delete").replaceChildren(xIcon());
   $("#copy-link").addEventListener("click", async () => {
     const url = viewUrl();
-    try { await navigator.clipboard.writeText(url); $("#copy-link").textContent = "Link copied"; }
-    catch (e) { window.prompt("Link to this view", url); }
+    try {
+      await navigator.clipboard.writeText(url);
+      $("#copy-link").textContent = "Link copied";
+    } catch (e) {
+      // clipboard blocked (e.g. not https / embedded browser): show the link to copy by hand
+      const box = $("#link-box"), text = $("#link-text");
+      box.hidden = false; text.value = url; text.focus(); text.select();
+      viewMessage("Copy the link below (Ctrl+C).");
+    }
     setTimeout(() => { $("#copy-link").textContent = "Copy link"; }, 1600);
   });
   $("#add-pane").addEventListener("click", addPane);
