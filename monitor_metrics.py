@@ -35,7 +35,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
-HTML_FILE = "monitor_metrics.html"
+# The page sits next to this script (resolved at run time, so the server works
+# from any working directory; no absolute path is stored anywhere).
+HTML_FILE = Path(__file__).parent / "monitor_metrics.html"
 DEFAULT_ROOTS = ["logs", "logs_fewshot", "logs_fewshot_sfm", "logs_teste"]
 # x-axis columns: never plotted as metrics
 INDEX_COLUMNS = {"epoch", "step"}
@@ -179,10 +181,23 @@ def make_handler(store: MetricsStore):
         def do_GET(self):
             url = urlparse(self.path)
             query = parse_qs(url.query)
+            # Routes match by suffix, so the monitor also works behind a proxy
+            # that keeps a path prefix (e.g. /proxy/8050/api/runs).
+            path = url.path
             try:
-                if url.path in ("/", "/index.html"):
+                if path.endswith("/api/runs"):
+                    url_path = "/api/runs"
+                elif path.endswith("/api/add_root"):
+                    url_path = "/api/add_root"
+                elif path.endswith("/api/metrics"):
+                    url_path = "/api/metrics"
+                elif path.endswith("/") or path.endswith("/index.html"):
+                    url_path = "/"
+                else:
+                    url_path = path
+                if url_path == "/":
                     self._send(HTTPStatus.OK, HTML_FILE.read_bytes(), "text/html; charset=utf-8")
-                elif url.path == "/api/runs":
+                elif url_path == "/api/runs":
                     runs = store.scan()
                     self._json(
                         {
@@ -191,10 +206,10 @@ def make_handler(store: MetricsStore):
                             "time": time.time(),
                         }
                     )
-                elif url.path == "/api/add_root":
+                elif url_path == "/api/add_root":
                     root = store.add_root(Path(query.get("path", [""])[0]))
                     self._json({"root": store._display(root)})
-                elif url.path == "/api/metrics":
+                elif url_path == "/api/metrics":
                     ids = query.get("run", [])
                     out = {}
                     for run_id in ids:
