@@ -210,8 +210,16 @@
   .board-table tr.empty td { color: var(--ink-3); }
   .board-table td.best { font-weight: 700; color: var(--good-ink); }
   .board-table tbody tr:hover td { background: var(--hover); }
-  .run-cell { display: table-cell; }
-  .run-cell .dash, .run-cell .key-space { display: inline-block; width: 14px; margin-right: 7px; vertical-align: middle; }
+  .board-table td.left { text-align: left; }
+  .run-key-cell .dash, .run-key-cell .key-space { display: inline-block; width: 14px; margin-right: 7px; vertical-align: middle; }
+  .board-table tr.group td { font-variant-numeric: tabular-nums; }
+  .status-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
+  .status-chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font-size: 12.5px; }
+  .status-chip:hover { background: var(--hover); color: var(--ink); }
+  .status-chip.on { border-color: var(--accent); background: var(--accent-wash); color: var(--ink); }
+  .status-chip .status-count { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+  .status-chip.on .status-count { color: var(--ink-2); }
   .col-resize { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 2; }
   .col-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 3px; width: 2px; border-radius: 1px; background: var(--border-strong); opacity: 0; }
   th:hover .col-resize::after, .col-resize:hover::after { opacity: 1; }
@@ -467,6 +475,9 @@ function newBoard() {
     widths: {},                   // column key -> px
     highlightBest: true,          // mark the best value of each metric column
     hideEmpty: false,             // hide runs without a value for the criterion
+    splitRun: false,              // run path -> model, head, pretrain, scenario, algo, args, task, dataset, run
+    aggregate: false,             // group runs differing only in run_no: count, mean ± std
+    statusFilter: [],             // statuses shown ([] = all)
   };
 }
 function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
@@ -1664,6 +1675,66 @@ function fetchMissingBoardData() {
   boardFetchTimer = setTimeout(refreshAll, 350);
 }
 
+// <model>_<head>_<pretrain>_<scenario>[_<key>=<value>...]/<task>/<dataset...>/<run_no>
+// (path relative to its log root). key=value parts start at "_<key>=", so
+// values may contain "_" (algo=erm_fixed, subset=random__perc=10).
+function parseRunName(run, id) {
+  const name = run?.name ?? id;
+  const segs = name.split("/");
+  const exp = segs[0], rest = segs.slice(1);
+  const argAt = exp.search(/_[A-Za-z][A-Za-z0-9-]*=/);
+  const prefix = argAt >= 0 ? exp.slice(0, argAt) : exp;
+  const kv = (argAt >= 0 ? exp.slice(argAt + 1).split(/_(?=[A-Za-z][A-Za-z0-9-]*=)/) : [])
+    .map(a => { const i = a.indexOf("="); return [a.slice(0, i), a.slice(i + 1).replace(/_+$/, "")]; });
+  const p = prefix.split("_");
+  return {
+    root: run?.root ?? "", experiment: exp,
+    model: p[0] ?? "", head: p[1] ?? "", pretrain: p[2] ?? "", scenario: p.slice(3).join("_"),
+    algo: kv.find(([k]) => k === "algo")?.[1] ?? "",
+    args: kv.filter(([k]) => k !== "algo").map(([k, v]) => `${k}=${v}`).join(" "),
+    task: rest.length > 1 ? rest[0] : "",
+    dataset: rest.length > 2 ? rest.slice(1, -1).join("/") : "",
+    run_no: rest.length ? rest[rest.length - 1] : "",
+  };
+}
+const SPLIT_FIELDS = [["model", 120], ["head", 110], ["pretrain", 85], ["scenario", 80], ["algo", 120], ["args", 150],
+                      ["task", 170], ["dataset", 130], ["run_no", 60]];
+
+function meanStd(values) {
+  const v = values.filter(x => x != null && isFinite(x));
+  if (!v.length) return { mean: null, std: null, n: 0 };
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const std = v.length > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length - 1)) : null;   // sample std
+  return { mean, std, n: v.length };
+}
+
+// Runs that differ only in run_no -> one row: count, status summary, mean ± std
+function aggregateRows(rows, metricCols) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = r.id.replace(/\/[^/]*$/, "");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  return [...groups.entries()].map(([key, members]) => {
+    members.sort((a, b) => String(a.parsed.run_no).localeCompare(String(b.parsed.run_no), undefined, { numeric: true }));
+    const stats = Object.fromEntries(metricCols.map(m => [m, meanStd(members.map(r => r.vals[m]))]));
+    const statusCount = {};
+    for (const r of members) statusCount[r.st.key] = (statusCount[r.st.key] || 0) + 1;
+    const statusKeys = Object.keys(statusCount).sort((a, b) => (STATUS_ORDER[a] ?? 9) - (STATUS_ORDER[b] ?? 9));
+    return {
+      group: true, id: `${key}/*`, members, count: members.length,
+      label: `${members[0].label.replace(/\/[^/]*$/, "")}/*`,
+      parsed: { ...members[0].parsed, run_no: members.map(r => r.parsed.run_no).join(",") },
+      loaded: members.every(r => r.loaded), chosen: members.some(r => r.chosen),
+      st: { key: statusKeys[0] || "unknown", order: Math.min(...members.map(r => r.st.order)),
+            label: statusKeys.map(k => `${statusCount[k]} ${STATUS_LABELS[k] || k}`).join(" · "),
+            title: members.map(r => `${r.parsed.run_no}: ${r.st.label}`).join("\n") },
+      stats, vals: Object.fromEntries(metricCols.map(m => [m, stats[m].mean])),
+    };
+  });
+}
+
 function lowerIsBetter(metric) { return /loss|mse|mae|error|rmse/i.test(metric); }
 
 function parseCriterion(c) {
@@ -1732,7 +1803,7 @@ function renderBoard() {
   const metricCols = boardColumns(available);
   const crit = parseCriterion(b.criterion);
 
-  // ---- rows
+  // ---- rows (one per run)
   const parts = ids.map(id => id.split("/"));
   let common = 0;
   if (parts.length > 1) while (parts.every(p => p.length > common + 1 && p[common] === parts[0][common])) common++;
@@ -1742,44 +1813,82 @@ function renderBoard() {
     const epochs = data ? epochRows(data) : [];
     const chosen = data ? pickRow(epochs, b.criterion) : null;
     const run = runsById.get(id);
-    const st = runStatus(run);
-    return { id, run, st, label: id.split("/").slice(common).join("/") || id, loaded: !!data, chosen,
-      current: epochs.length ? epochs[epochs.length - 1].e : null,
+    return { id, run, st: runStatus(run), parsed: parseRunName(run, id), label: id.split("/").slice(common).join("/") || id,
+      loaded: !!data, chosen, current: epochs.length ? epochs[epochs.length - 1].e : null,
       planned: run?.planned_epochs ?? null,
       vals: Object.fromEntries(metricCols.map(m => [m, chosen?.vals[m]])) };
   });
+  // status filter (before aggregation: groups only count the runs kept)
+  const statusCounts = {};
+  for (const r of rows) statusCounts[r.st.key] = (statusCounts[r.st.key] || 0) + 1;
+  const statusFilter = (b.statusFilter || []).filter(k => k in STATUS_LABELS);
+  const filteredOut = statusFilter.length ? rows.filter(r => !statusFilter.includes(r.st.key)).length : 0;
+  if (statusFilter.length) rows = rows.filter(r => statusFilter.includes(r.st.key));
   const hidden = b.hideEmpty ? rows.filter(r => r.loaded && !r.chosen).length : 0;
   if (b.hideEmpty) rows = rows.filter(r => !r.loaded || r.chosen);
-  // best value per metric column: lowest for loss/error-like metrics, highest otherwise
+  const runCount = rows.length;
+  if (b.aggregate) rows = aggregateRows(rows, metricCols);
+  // best value per metric column (of the means when aggregated)
   const best = {};
   if (b.highlightBest) for (const m of metricCols) {
     const vals = rows.map(r => r.vals[m]).filter(v => v != null && isFinite(v));
     if (vals.length > 1) best[m] = lowerIsBetter(m) ? Math.min(...vals) : Math.max(...vals);
   }
 
-  // ---- columns & sort
-  const columns = [
-    { key: "#rank", label: "#", fixed: true, width: 44 },
-    { key: "#run", label: "run", width: 340, get: r => r.label, text: true },
-    { key: "#status", label: "status", width: 120, get: r => r.st.order },
-    { key: "#current", label: "current epoch", width: 110, get: r => r.current },
-    { key: "#updated", label: "updated", width: 100, get: r => r.st.idle },
-    { key: "#epoch", label: "picked epoch", width: 100, get: r => r.chosen?.e },
-    { key: "#step", label: "picked step", width: 95, get: r => r.chosen?.s },
-    ...metricCols.map(m => ({ key: m, label: m, metric: m, width: 130, get: r => r.vals[m], crit: m === crit.metric })),
-  ];
+  // ---- columns: get (sort value), render (cell content), csv
+  const multiRoot = new Set(rows.map(r => r.parsed.root)).size > 1;
+  const text = (key, label, width, get, extra = {}) => ({ key, label, width, get, text: true, render: r => get(r) || "–", ...extra });
+  const idCols = b.splitRun
+    ? [...(multiRoot ? [text("#root", "log root", 110, r => r.parsed.root)] : []),
+       ...SPLIT_FIELDS.filter(([f]) => !(b.aggregate && f === "run_no")).map(([f, w]) => text(`#${f}`, f.replace("_", " "), w, r => r.parsed[f],
+         f === "model" ? { renderNode: r => runKeyCell(r, r.parsed.model || "–") } : {})),
+       ...(b.aggregate ? [text("#runs", "runs", 80, r => r.parsed.run_no)] : [])]
+    : [text("#run", b.aggregate ? "runs (grouped by run_no)" : "run", 340, r => r.label, { renderNode: r => runKeyCell(r, r.label) })];
+  const stateCols = b.aggregate
+    ? [{ key: "#count", label: "count", width: 70, get: r => r.count, render: r => String(r.count) },
+       { key: "#status", label: "status", width: 170, get: r => r.st.order, left: true,
+         renderNode: r => el("span", { class: `status ${r.st.key}`, title: r.st.title }, el("span", { class: "dot" }), el("span", { text: r.st.label })) }]
+    : [{ key: "#status", label: "status", width: 120, get: r => r.st.order, left: true, renderNode: r => statusBadge(r.run) },
+       { key: "#current", label: "current epoch", width: 110, get: r => r.current,
+         render: r => (!r.loaded ? "…" : r.current == null ? "–" : r.planned ? `${r.current} / ${r.planned - 1}` : String(r.current)),
+         title: r => r.planned ? `latest epoch logged: ${r.current ?? "–"} (epochs count from 0; the last planned epoch is ${r.planned - 1}, i.e. ${r.planned} epochs, from run_info.yaml)` : "latest epoch logged in metrics.csv (counting from 0)" },
+       { key: "#updated", label: "updated", width: 100, get: r => r.st.idle, render: r => (r.st.idle == null ? "–" : ago(r.st.idle)), cls: r => (r.st.key === "stalled" ? "stale" : "") },
+       { key: "#epoch", label: "picked epoch", width: 100, get: r => r.chosen?.e, render: r => (r.loaded ? String(r.chosen?.e ?? "–") : "…") },
+       { key: "#step", label: "picked step", width: 95, get: r => r.chosen?.s, render: r => (r.loaded ? String(r.chosen?.s ?? "–") : "…") }];
+  const metricColumns = metricCols.map(m => ({
+    key: m, label: b.aggregate ? `${m} (mean ± std)` : m, metric: m, width: b.aggregate ? 170 : 130, crit: m === crit.metric,
+    get: r => r.vals[m],
+    render: r => {
+      if (!r.loaded && !r.group) return "…";
+      if (!r.group) return fmtValue(r.vals[m]);
+      const st = r.stats[m];
+      return st.n === 0 ? "–" : st.std == null ? fmtValue(st.mean) : `${fmtValue(st.mean)} ± ${fmtValue(st.std)}`;
+    },
+    title: r => {
+      const isBest = best[m] != null && r.vals[m] === best[m];
+      const parts = [];
+      if (r.group) parts.push(`${m}: mean of ${r.stats[m].n} of ${r.count} runs` + (r.stats[m].std != null ? `, sample std ${fmtValue(r.stats[m].std)}` : ""),
+        ...r.members.map(x => `  run ${x.parsed.run_no}: ${fmtValue(x.vals[m])}`));
+      if (isBest) parts.push(`best ${m} (${lowerIsBetter(m) ? "lowest" : "highest"})`);
+      return parts.join("\n") || null;
+    },
+    cls: r => `${m === crit.metric ? "crit" : ""}${best[m] != null && r.vals[m] === best[m] ? " best" : ""}`,
+  }));
+  const columns = [{ key: "#rank", label: "#", fixed: true, width: 44 }, ...idCols, ...stateCols, ...metricColumns];
+  const firstId = idCols[0].key;
   let sort = b.sort && columns.some(c => c.key === b.sort.key && !c.fixed) ? b.sort
-    : crit.metric ? { key: crit.metric, dir: crit.kind === "max" ? -1 : 1 } : { key: "#run", dir: 1 };
-  // the sort column may not exist yet (data still loading, metric absent): by run name
-  if (!columns.some(c => c.key === sort.key && !c.fixed)) sort = { key: "#run", dir: 1 };
+    : crit.metric ? { key: crit.metric, dir: crit.kind === "max" ? -1 : 1 } : { key: firstId, dir: 1 };
+  // the sort column may not exist yet (data still loading, metric absent): by name
+  if (!columns.some(c => c.key === sort.key && !c.fixed)) sort = { key: firstId, dir: 1 };
   const sortCol = columns.find(c => c.key === sort.key);
+  const cmpText = (a, c) => String(a ?? "").localeCompare(String(c ?? ""), undefined, { numeric: true });
   rows.sort((r1, r2) => {
     const a = sortCol.get(r1), c = sortCol.get(r2);
-    if (sortCol.text) return sort.dir * String(a).localeCompare(String(c));
+    if (sortCol.text) return sort.dir * cmpText(a, c) || cmpText(r1.label, r2.label);
     const na = a == null || !isFinite(a), nc = c == null || !isFinite(c);
     if (na !== nc) return na ? 1 : -1;             // empty last
     if (!na && a !== c) return sort.dir * (a - c);
-    return r1.label.localeCompare(r2.label);
+    return cmpText(r1.label, r2.label);
   });
 
   // ---- controls
@@ -1837,7 +1946,7 @@ function renderBoard() {
     const col = el("col", {}); col.style.width = `${b.widths[c.key] || c.width}px`; return col; }));
   const head = el("tr", {}, ...columns.map((c, ci) => {
     const active = c.key === sort.key;
-    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.key === "#status" ? " left" : ""}`,
+    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.left || c.text ? " left" : ""}`,
       title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort, drag the edge to resize`,
       "aria-sort": active ? (sort.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
       el("span", { class: "th-label", text: c.label + (active ? (sort.dir === 1 ? " ▲" : " ▼") : "") }));
@@ -1851,31 +1960,28 @@ function renderBoard() {
     th.append(handle);
     return th;
   }));
-  const body = rows.map((r, i) => {
-    const sel = state.selected.includes(r.id);
-    const runCell = el("td", { class: "run-cell", title: r.id },
-      sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: r.label }));
-    return el("tr", { class: r.chosen ? "" : "empty" },
-      el("td", { class: "rank", text: r.chosen ? String(i + 1) : "–" }), runCell,
-      el("td", { class: "status-cell", title: r.st.title }, statusBadge(r.run)),
-      el("td", { title: r.planned
-          ? `latest epoch logged: ${r.current ?? "–"} (epochs count from 0; the last planned epoch is ${r.planned - 1}, i.e. ${r.planned} epochs, from run_info.yaml)`
-          : "latest epoch logged in metrics.csv (counting from 0)",
-        text: r.loaded ? (r.current == null ? "–" : r.planned ? `${r.current} / ${r.planned - 1}` : String(r.current)) : "…" }),
-      el("td", { class: r.st.key === "stalled" ? "stale" : "", text: r.st.idle == null ? "–" : ago(r.st.idle) }),
-      el("td", { text: r.loaded ? (r.chosen?.e ?? "–") : "…" }), el("td", { text: r.loaded ? (r.chosen?.s ?? "–") : "…" }),
-      ...metricCols.map(m => el("td", { class: `${m === crit.metric ? "crit" : ""}${best[m] != null && r.vals[m] === best[m] ? " best" : ""}`,
-        title: best[m] != null && r.vals[m] === best[m] ? `best ${m} (${lowerIsBetter(m) ? "lowest" : "highest"})` : null,
-        text: r.loaded ? fmtValue(r.vals[m]) : "…" })));
+  let rank = 0;
+  const body = rows.map(r => {
+    const ranked = r.chosen ? ++rank : null;
+    return el("tr", { class: `${r.chosen ? "" : "empty"}${r.group ? " group" : ""}` }, ...columns.map(c => {
+      if (c.key === "#rank") return el("td", { class: "rank", text: ranked == null ? "–" : String(ranked) });
+      const td = el("td", { class: `${c.left || c.text ? "left" : ""} ${c.cls ? c.cls(r) : ""}`.trim() });
+      const title = c.title ? c.title(r) : (c.text ? r.id : null);
+      if (title) td.title = title;
+      if (c.renderNode) td.append(c.renderNode(r)); else td.textContent = c.render ? c.render(r) : String(c.get(r) ?? "–");
+      return td;
+    }));
   });
 
   root.replaceChildren(
     el("div", { class: "board-card" },
       el("div", { class: "board-head" },
         el("div", {}, el("h2", { text: "Leaderboard" }),
-          el("div", { class: "sub", text: `${rows.length} run${rows.length === 1 ? "" : "s"} · one row per run: the epoch with the ${criterionLabel(b.criterion)}`
+          el("div", { class: "sub", text: (b.aggregate ? `${rows.length} group${rows.length === 1 ? "" : "s"} of ${runCount} run${runCount === 1 ? "" : "s"} (same experiment, different run_no)` : `${runCount} run${runCount === 1 ? "" : "s"}`)
+            + ` · each run: the epoch with the ${criterionLabel(b.criterion)}`
             + (loading ? ` · loading ${loading}…` : "") + (missing ? ` · ${missing} without ${crit.metric || "data"}` : "")
-            + (hidden ? ` · ${hidden} hidden (no ${crit.metric || "data"})` : "") })),
+            + (hidden ? ` · ${hidden} hidden (no ${crit.metric || "data"})` : "")
+            + (filteredOut ? ` · ${filteredOut} hidden by the status filter` : "") })),
         csvBtn),
       el("div", { class: "board-controls" },
         el("label", { class: "ctl" }, el("span", { text: "Runs" }), scope),
@@ -1885,11 +1991,34 @@ function renderBoard() {
           el("span", { text: "Highlight best" })),
         el("label", { class: "table-opt", title: "Hide runs that never logged the criterion metric" },
           el("input", { type: "checkbox", ...(b.hideEmpty ? { checked: true } : {}), onchange: e => { b.hideEmpty = e.target.checked; save(); renderBoard(); } }),
-          el("span", { text: "Hide runs without the criterion metric" }))),
+          el("span", { text: "Hide runs without the criterion metric" })),
+        el("label", { class: "table-opt", title: "Split <model>_<head>_<pretrain>_<scenario>_<key>=<value>/<task>/<dataset>/<run_no> into columns" },
+          el("input", { type: "checkbox", ...(b.splitRun ? { checked: true } : {}), onchange: e => { b.splitRun = e.target.checked; b.sort = null; save(); renderBoard(); } }),
+          el("span", { text: "Split run name into columns" })),
+        el("label", { class: "table-opt", title: "One row per experiment: runs that differ only in run_no, with count and mean ± sample std" },
+          el("input", { type: "checkbox", ...(b.aggregate ? { checked: true } : {}), onchange: e => { b.aggregate = e.target.checked; b.sort = null; save(); renderBoard(); } }),
+          el("span", { text: "Aggregate runs (mean ± std over run_no)" }))),
       customForm,
+      el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Status" }),
+        el("div", { class: "status-filter", role: "group", "aria-label": "Filter by status" },
+          ...["training", "stalled", "evaluating", "trained", "evaluated", "not_started"].map(k => {
+            const on = statusFilter.includes(k);
+            return el("button", { class: `status-chip${on ? " on" : ""}`, "aria-pressed": String(on), type: "button",
+              title: on ? `Showing ${STATUS_LABELS[k]} runs; click to remove from the filter` : `Show only ${STATUS_LABELS[k]} runs (combine several)`,
+              onclick: () => { b.statusFilter = on ? statusFilter.filter(x => x !== k) : [...statusFilter, k]; save(); renderBoard(); } },
+              el("span", { class: `status ${k}` }, el("span", { class: "dot" }), el("span", { text: STATUS_LABELS[k] })),
+              el("span", { class: "status-count", text: String(statusCounts[k] || 0) }));
+          }),
+          statusFilter.length ? el("button", { class: "btn ghost", type: "button", text: "All", title: "Show every status",
+            onclick: () => { b.statusFilter = []; save(); renderBoard(); } }) : null)),
       el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Columns" }), chips),
       rows.length ? el("div", { class: "board-table-wrap" }, el("table", { class: "board-table" }, colgroup, el("thead", {}, head), el("tbody", {}, ...body)))
         : el("div", { class: "placeholder-inline", text: b.scope === "selected" ? "No runs selected in the sidebar." : "No run matches the sidebar filter." })));
+}
+
+function runKeyCell(r, label) {
+  const sel = !r.group && state.selected.includes(r.id);
+  return el("span", { class: "run-key-cell" }, sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: label }));
 }
 
 function attachColumnResize(handle, col, column) {
@@ -1913,8 +2042,25 @@ function attachColumnResize(handle, col, column) {
 function downloadBoardCsv(columns, rows) {
   const esc = v => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const cols = columns.filter(c => c.key !== "#rank");
-  const lines = [["rank", "run_id", ...cols.slice(1).map(c => c.label)].map(esc).join(",")];
-  rows.forEach((r, i) => lines.push([r.chosen ? i + 1 : "", r.id, ...cols.slice(1).map(c => c.get(r))].map(esc).join(",")));
+  const agg = rows.some(r => r.group);
+  // one CSV column per table column; aggregated metrics -> <metric>_mean, <metric>_std, <metric>_n;
+  // status as text; run id always included
+  const header = ["rank", agg ? "group_id" : "run_id"];
+  for (const c of cols) {
+    if (c.metric && agg) header.push(`${c.metric}_mean`, `${c.metric}_std`, `${c.metric}_n`);
+    else header.push(c.metric || c.label);
+  }
+  const lines = [header.map(esc).join(",")];
+  let rank = 0;
+  for (const r of rows) {
+    const line = [r.chosen ? ++rank : "", r.id];
+    for (const c of cols) {
+      if (c.metric && agg) { const st = r.stats[c.metric]; line.push(st.mean, st.std, st.n); }
+      else if (c.key === "#status") line.push(r.st.label);
+      else line.push(c.get(r));
+    }
+    lines.push(line.map(esc).join(","));
+  }
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
   const a = el("a", { href: URL.createObjectURL(blob), download: `leaderboard_${state.board.criterion.replace(/[^a-z0-9_-]+/gi, "_")}.csv` });
   document.body.append(a); a.click(); a.remove();

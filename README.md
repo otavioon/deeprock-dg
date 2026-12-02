@@ -472,6 +472,23 @@ ssh -L 8050:localhost:8050 <node>
       `run_info.yaml` gives the planned epochs (both 0-based).
     - **updated** is the time since the run last wrote anything.
     - **picked epoch/step** are the epoch and step the criterion chose.
+  - **Split run name into columns:** breaks
+    `<model>_<head>_<pretrain>_<scenario>[_<key>=<value>…]/<task>/<dataset>/<run_no>`
+    into sortable columns: model, head, pretrain, scenario, algo, args, task,
+    dataset and run no. `args` holds the other `key=value` parts, e.g.
+    `lr=0.001` or `subset=random perc=10`. A log root column is added when
+    there are several log folders.
+  - **Aggregate runs:** one row per experiment, grouping runs that differ only
+    in the run number.
+    - Each row shows the runs, the **count**, a combined status (e.g.
+      `2 evaluated · 1 training`), and **mean ± std** for every metric (sample
+      std; a single run shows just its value). Hover a cell for each run's
+      value.
+    - Sorting and *Highlight best* use the mean. The CSV has
+      `<metric>_mean`, `<metric>_std` and `<metric>_n` columns.
+  - **Status filter:** show only runs with the chosen statuses (several can be
+    combined; each shows its count; none = all). It applies before
+    aggregation.
   - **Columns:** choose the metric columns; the criterion's metric is always
     shown and tinted. Click a header to sort (empty values last), and drag a
     header's right edge to resize (double-click resets).
