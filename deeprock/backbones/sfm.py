@@ -138,11 +138,15 @@ class SFMViT(VisionTransformer):
 
 
 def instantiate(img_size, is_vit_B=True, random=False, ckpt: Optional[str] = None):
-    """Same as the former eval_sfm.instantiate."""
+    """Build an SFM ViT for `img_size` inputs. Unless `random`, load the
+    pretrained weights (interpolating the positional embedding to the new
+    grid). With `random=True` the checkpoint is not opened."""
     vit = "b" if is_vit_B else "l"
-    ckpt = ckpt or SFM_CHECKPOINTS[vit]
     model = SFMViT(vit=vit, img_size=img_size)
+    if random:
+        return model
 
+    ckpt = ckpt or SFM_CHECKPOINTS[vit]
     state_dict = torch.load(ckpt, weights_only=True)
 
     new_grid_size = (img_size[0] // 16, img_size[1] // 16)
@@ -156,8 +160,7 @@ def instantiate(img_size, is_vit_B=True, random=False, ckpt: Optional[str] = Non
             new_grid_size
         )
 
-    if not random:
-        model.load_state_dict(state_dict, strict=True)
+    model.load_state_dict(state_dict, strict=True)
     return model
 
 
