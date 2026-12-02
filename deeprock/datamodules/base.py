@@ -8,6 +8,7 @@ import numpy as np
 import lightning as L
 from torch.utils.data import DataLoader
 from lightning.pytorch.utilities import CombinedLoader
+from lightning.pytorch.trainer.states import TrainerFn
 
 from minerva.data.datasets.base import SimpleDataset
 from deeprock.datamodules.subsets import RandomSubset, BinaryTreeSubset, FirstNSubset
@@ -269,6 +270,9 @@ class DeepRockDataModule(L.LightningDataModule):
         self.train_subset_kwargs = train_subset_kwargs or {}
         self.drop_last_train = drop_last_train
         self.num_domains = num_domains
+        # If True, val_dataloader() also returns the test loader while fitting
+        # (dataloader_idx=1), see DeepRockTask.test_during_validation.
+        self.val_with_test = False
         if self.train_subset_type is not None:
             if self.train_subset_size is None:
                 raise ValueError(
@@ -302,7 +306,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return CombinedLoader(OrderedDict([(self.dataset, dataloader)]), mode="max_size")
 
     def val_dataloader(self):
-        return DataLoader(
+        val_loader = DataLoader(
             self.val_dataset,
             batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
             num_workers=10,
@@ -310,8 +314,24 @@ class DeepRockDataModule(L.LightningDataModule):
             drop_last=False,
             shuffle=False,
         )
+        if self.val_with_test and self._is_fitting():
+            # dataloader_idx 0 = val, 1 = test (logged as test_*).
+            # Own generator: DataLoader iterators draw their worker seed from
+            # the global torch RNG, which would shift the training shuffle and
+            # change training compared to running without this loader.
+            test_loader = self.test_dataloader(
+                generator=torch.Generator().manual_seed(self.seed)
+            )
+            return [val_loader, test_loader]
+        return val_loader
 
-    def test_dataloader(self):
+    def _is_fitting(self) -> bool:
+        # Only during trainer.fit: trainer.validate (e.g. the binary threshold
+        # search in evaluation) keeps using the validation set alone.
+        trainer = getattr(self, "trainer", None)
+        return trainer is not None and trainer.state.fn == TrainerFn.FITTING
+
+    def test_dataloader(self, generator: Optional[torch.Generator] = None):
         return DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,
@@ -319,6 +339,7 @@ class DeepRockDataModule(L.LightningDataModule):
             collate_fn=collate_fn,
             drop_last=False,
             shuffle=False,
+            generator=generator,
         )
 
     def get_subset(self, dataset: DeepRockDataset) -> DeepRockDataset:

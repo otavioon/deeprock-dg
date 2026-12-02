@@ -27,6 +27,8 @@ from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.outputs import output_log_paths, using_redirected_outputs
 from deeprock.metadata import build_run_info
+from deeprock.callbacks import DeviceStatsCSVMonitor
+from deeprock.loggers import MergingCSVLogger
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
@@ -197,11 +199,23 @@ def benchmark(
     bsds_path: PathLike = None,
     log_outputs: bool = True,
     run_metadata: Optional[Dict[str, Any]] = None,
+    device_stats_every_n_steps: Optional[int] = 50,
+    test_during_validation: Optional[bool] = None,
 ):
     """Train and/or evaluate `backbone` (+ prediction head) on a DeepRock task.
 
     Parameters
     ----------
+    test_during_validation : bool, optional
+        Also evaluate the test set at every validation during training and log
+        `test_loss` / `test_<metric>` to train/metrics.csv (monitoring
+        only; checkpoints are still selected by val_loss). None uses the task
+        default (`DeepRockTask.test_during_validation`: True for
+        facies:aicrowd_seamai, False otherwise).
+    device_stats_every_n_steps : int, optional
+        Log device (GPU memory/utilization, CPU) stats every N training steps
+        and validation batches to `<logs_dir>/<task>/<execution_id>/device_stats/metrics.csv`
+        (see `deeprock.callbacks.DeviceStatsCSVMonitor`). None disables it.
     run_metadata : dict, optional
         Extra (serializable) information about the run (e.g. backbone weights,
         script arguments). Saved, together with values resolved at runtime
@@ -263,6 +277,10 @@ def benchmark(
     if deeprock_task.task_type is None:
         raise ValueError("Task type must be defined in the task class!")
 
+    if test_during_validation is None:
+        test_during_validation = deeprock_task.test_during_validation
+    deeprock_task.datamodule.val_with_test = test_during_validation
+
     meta_data = (
         torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0])  # type: ignore
         .unsqueeze(0)
@@ -321,6 +339,9 @@ def benchmark(
         train_metrics=deeprock_task.train_metrics,
         val_metrics=deeprock_task.val_metrics,
         test_metrics=deeprock_task.test_metrics,
+        # Test set during training: same metric set as the final test
+        # (task.test_metrics builds new instances, not shared with test_metrics)
+        val_test_metrics=deeprock_task.test_metrics if test_during_validation else None,
         optimizer=optimizer,
         bsds_path=bsds_path,
     )
@@ -413,6 +434,7 @@ def benchmark(
                         debug_mode=debug_mode,
                         fast_mode=fast_mode,
                         enforce_interpolation=enforce_interpolation,
+                        test_during_validation=test_during_validation,
                     ),
                     extra=run_metadata,
                 )
@@ -432,6 +454,7 @@ def benchmark(
                         model=algorithm_module,
                         ckpt_dir=ckpt_dir,
                         fast_mode=fast_mode,
+                        device_stats_every_n_steps=device_stats_every_n_steps,
                     )
 
         if stages in ["evaluate", "train+evaluate"]:
@@ -476,9 +499,12 @@ def train(
     model,
     ckpt_dir,
     fast_mode=False,
+    device_stats_every_n_steps=None,
 ):
 
-    CSVlogger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
+    # One row per epoch: train, val and val_test (test during validation)
+    # metrics of the same epoch share a line in train/metrics.csv
+    CSVlogger = MergingCSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
     checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
         checkpointing_callbacks(ckpt_dir)
     )
@@ -504,6 +530,16 @@ def train(
         additional_trainer_args["max_epochs"] = epochs
 
     callbacks = [checkpoint_val_cb] if fast_mode else [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb] 
+    if device_stats_every_n_steps is not None:
+        # Separate CSV (<run>/device_stats/metrics.csv): train/metrics.csv is unchanged
+        callbacks.append(
+            DeviceStatsCSVMonitor(
+                save_dir=logs_dir,
+                name=str(execution_id),
+                version="device_stats",
+                every_n_steps=device_stats_every_n_steps,
+            )
+        )
     if progress_bar_refresh_rate is not None:
         tqdm_progress_bar = TQDMProgressBar(refresh_rate=progress_bar_refresh_rate)
         callbacks.append(tqdm_progress_bar)

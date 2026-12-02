@@ -36,6 +36,10 @@ from deeprock import loss
 
 class DeepRockTask:
     task_type = None
+    # Also evaluate the test set at every validation during training, logging
+    # test_<loss|metric> to train/metrics.csv (monitoring only: checkpoint
+    # selection still uses val_loss). Overridable via benchmark(test_during_validation=...).
+    test_during_validation = False
 
     def __init__(self, datamodule_cls, fast_mode=False, **datamodule_kwargs):
         self.datamodule = None

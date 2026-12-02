@@ -306,7 +306,10 @@ Each run (task, seed) gets its own folder:
 │   ├── best-val-epoch=..-step=..-val_loss=....ckpt     # lowest validation loss
 │   ├── best-train-epoch=..-step=..-train_loss=....ckpt # lowest training loss
 │   └── last.ckpt                                       # end of training (full state)
-├── train/metrics.csv      # per-epoch train/val loss and metrics
+├── train/metrics.csv      # one row per epoch: train_*, val_* and, for facies, test_*
+│                          #   (test set loss/metrics evaluated at every validation)
+├── device_stats/metrics.csv   # GPU memory (allocated/reserved/peak MB), GPU utilization,
+│                              #   temperature, power (if NVML), every N steps (train + val)
 └── evaluate/
     ├── best_val/metrics.csv       # test metrics of each checkpoint
     ├── best_train/metrics.csv
@@ -405,6 +408,8 @@ flag (set when an evaluation is older than the training it evaluates).
 | `experiment_metadata` | `None` | Text saved as `config.yaml` (filled in by the CLI and `run_benchmark`) |
 | `run_metadata` | `None` | Dict saved under `extra` in `run_info.yaml` |
 | `log_outputs` | `True` | Save copies of stdout/stderr to `outputs/` |
+| `test_during_validation` | task default | Also evaluate the test set at every validation during training (`test_loss`, `test_<metric>` in `train/metrics.csv`; monitoring only). For a checkpoint's epoch, they equal `test_loss` / `epoch_test_<metric>` in `evaluate/<ckpt>/metrics.csv`. Default: on for `facies:aicrowd_seamai`, off otherwise |
+| `device_stats_every_n_steps` | `50` | Log GPU/CPU stats every N training steps and validation batches to `device_stats/metrics.csv` (`None` = off) |
 
 ---
 

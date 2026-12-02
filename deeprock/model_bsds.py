@@ -507,6 +507,7 @@ class BSDSInference(DeepRockModel):
             prog_bar=True,
             logger=True,
             sync_dist=True,
+            add_dataloader_idx=False,
         )
 
         if step_name == "train":
@@ -523,6 +524,7 @@ class BSDSInference(DeepRockModel):
                 prog_bar=False,
                 logger=True,
                 sync_dist=True,
+                add_dataloader_idx=False,
             )
 
         return loss

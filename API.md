@@ -98,6 +98,38 @@ The code is split into three parts:
   (`fast_mode` keeps only best-val).
 - With `max_steps`, validation runs every `max_steps // 10` steps.
 - With `debug_mode`, each stage is limited to 10 batches.
+- The training CSV logger is `MergingCSVLogger` (`deeprock/loggers.py`).
+  Lightning logs validation-end and train-epoch-end metrics in separate calls,
+  which normally gives two rows per epoch; this logger merges rows with the
+  same `epoch` and `step`, so the train, val and val_test metrics of an epoch
+  share one line.
+- **Test set during training** (`test_during_validation`, on by default for
+  `facies:aicrowd_seamai` through `FaciesTask.test_during_validation = True`):
+  while fitting, `val_dataloader()` returns `[val, test]`. The model routes
+  `dataloader_idx=1` to step name `val_test` (its own instances of the
+  task's test metrics), which logs `test_loss` and `test_<metric>` at every
+  validation. `test_<metric>` is the dataset-level `metric.compute()`,
+  logged when validation ends, and `test_loss` is the batch-size-weighted mean.
+  These are the values the final evaluation of that epoch's checkpoint
+  reports as `epoch_test_<metric>` and `test_loss` in
+  `evaluate/<ckpt>/metrics.csv`. The final evaluation's `test_<metric>`
+  column holds per-batch values. Evaluation runs at every validation: every
+  epoch with `epochs`, every `max_steps // 10` steps with `max_steps`. It is
+  for monitoring only. Checkpoints are still selected on `val_loss`. Logs use
+  `add_dataloader_idx=False`, so names get no `/dataloader_idx_N` suffix.
+  `trainer.validate` (e.g. the binary threshold search) still sees only the
+  validation set. The test loader uses its own random generator, so turning
+  this on does not change training.
+- `DeviceStatsCSVMonitor` (`deeprock/callbacks.py`), unless
+  `device_stats_every_n_steps=None`, writes device stats to
+  `<run>/device_stats/metrics.csv`. Lightning's `DeviceStatsMonitor` would
+  write them to every logger, adding dozens of columns to `train/metrics.csv`,
+  so this callback keeps them in a separate file. Columns: `stage`, `epoch`,
+  `global_step`, `batch_idx`, `elapsed_s`; on CUDA, `allocated_mb`,
+  `max_allocated_mb`, `reserved_mb`, `max_reserved_mb`, `total_mb`, and (with
+  NVML) `gpu_util_pct`, `gpu_mem_util_pct`, `temperature_c`, `power_w`; CPU
+  stats with `cpu_stats=True` (needs psutil); every
+  `torch.cuda.memory_stats` key with `all_stats=True`.
 
 ---
 

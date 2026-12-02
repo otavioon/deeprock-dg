@@ -117,8 +117,8 @@ class Algorithm(L.LightningModule):
                 self.log(f"train_step/{k}", v)
         return out
 
-    def validation_step(self, batch, batch_idx: int):
-        return self.model._single_step(batch, batch_idx, step_name="val")
+    def validation_step(self, batch, batch_idx: int, dataloader_idx: int = 0):
+        return self.model.validation_step(batch, batch_idx, dataloader_idx)
 
     def test_step(self, batch, batch_idx: int):
         return self.model._single_step(batch, batch_idx, step_name="test")

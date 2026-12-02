@@ -21,6 +21,7 @@ class DeepRockModel(L.LightningModule):
         train_metrics: Optional[Dict[str, Metric]] = None,
         val_metrics: Optional[Dict[str, Metric]] = None,
         test_metrics: Optional[Dict[str, Metric]] = None,
+        val_test_metrics: Optional[Dict[str, Metric]] = None,
         optimizer: type = torch.optim.Adam,
         optimizer_kwargs: Optional[Dict[str, Any]] = None,
         lr_scheduler: Optional[type] = None,
@@ -78,6 +79,8 @@ class DeepRockModel(L.LightningModule):
             "train": train_metrics,
             "val": val_metrics,
             "test": test_metrics,
+            # Test set evaluated during validation (validation dataloader_idx=1)
+            "val_test": val_test_metrics,
         }
         self.optimizer = optimizer
         self.optimizer_kwargs = optimizer_kwargs or {}
@@ -147,6 +150,14 @@ class DeepRockModel(L.LightningModule):
         """Prediction head forward. `dims` is the (H, W) of the input."""
         return self.prediction_head(features, dims)
 
+    @staticmethod
+    def _log_prefix(step_name: str) -> str:
+        """Prefix of the logged names. The test set evaluated during training
+        (step "val_test", own metric instances) is logged as test_loss /
+        test_<metric> in train/metrics.csv (the final evaluation logs to its own
+        evaluate/<ckpt>/metrics.csv, so names do not clash)."""
+        return "test" if step_name == "val_test" else step_name
+
     def _compute_metrics(
         self, y_hat: torch.Tensor, y: torch.Tensor, step_name: str
     ) -> Dict[str, torch.Tensor]:
@@ -170,8 +181,9 @@ class DeepRockModel(L.LightningModule):
         if self.metrics[step_name] is None:
             return {}
 
+        prefix = self._log_prefix(step_name)
         return {
-            f"{step_name}_{metric_name}": metric.to(self.device)(y_hat, y)
+            f"{prefix}_{metric_name}": metric.to(self.device)(y_hat, y)
             for metric_name, metric in self.metrics[step_name].items()
         }
 
@@ -204,6 +216,19 @@ class DeepRockModel(L.LightningModule):
             for metric_name, metric_value in epoch_metrics.items():
                 self.log(
                     metric_name,
+                    metric_value,
+                    on_step=False,
+                    on_epoch=True,
+                    logger=True,
+                )
+        elif step_name == "val_test":
+            # Test set evaluated during training: log the dataset-level value
+            # as test_<metric> (same value the final evaluation of this epoch's
+            # checkpoint logs as epoch_test_<metric>).
+            prefix = f"epoch_{step_name}_"
+            for metric_name, metric_value in epoch_metrics.items():
+                self.log(
+                    f"{self._log_prefix(step_name)}_{metric_name[len(prefix):]}",
                     metric_value,
                     on_step=False,
                     on_epoch=True,
@@ -295,20 +320,30 @@ class DeepRockModel(L.LightningModule):
     ) -> None:
         """Log the step loss and metrics, and update the running train loss."""
         self.log(
-            f"{step_name}_loss",
+            f"{self._log_prefix(step_name)}_loss",
             loss,
             on_step=False,
             on_epoch=True,
             prog_bar=True,
             logger=True,
             sync_dist=True,  # Add sync_dist parameter and set always true
-            batch_size=len(y)
+            batch_size=len(y),
+            # Names are already unique per loader (val_* / test_*); keep
+            # val_loss as is for checkpointing when there are 2 val loaders.
+            add_dataloader_idx=False,
         )
 
         if step_name == "train":
             self.running_train_loss(loss)
 
         metrics = self._compute_metrics(y_hat, y, step_name)
+        if step_name == "val_test":
+            # Test set during training: only accumulate the metric states here;
+            # the dataset-level values (metric.compute()) are logged once at
+            # validation epoch end, exactly like the final evaluation's
+            # epoch_test_<metric> (a mean of per-batch values would differ for
+            # non-additive metrics such as mIoU/F1).
+            return
         for metric_name, metric_value in metrics.items():
             self.log(
                 metric_name,
@@ -319,13 +354,16 @@ class DeepRockModel(L.LightningModule):
                 logger=True,
                 sync_dist=True,  # Add sync_dist parameter and set always true
                 batch_size=len(y),
+                add_dataloader_idx=False,
             )
 
     def training_step(self, batch: torch.Tensor, batch_idx: int):
         return self._single_step(batch, batch_idx, step_name="train")
 
-    def validation_step(self, batch: torch.Tensor, batch_idx: int):
-        return self._single_step(batch, batch_idx, step_name="val")
+    def validation_step(self, batch: torch.Tensor, batch_idx: int, dataloader_idx: int = 0):
+        # dataloader_idx 1 = test set evaluated during training (logged as test_*)
+        step_name = "val" if dataloader_idx == 0 else "val_test"
+        return self._single_step(batch, batch_idx, step_name=step_name)
 
     def test_step(self, batch: torch.Tensor, batch_idx: int):
         return self._single_step(batch, batch_idx, step_name="test")
@@ -336,6 +374,7 @@ class DeepRockModel(L.LightningModule):
 
     def on_validation_epoch_end(self):
         self._epoch_metrics("val")
+        self._epoch_metrics("val_test")
         current_avg_loss = self.running_train_loss.compute()
         self.log("train_loss", current_avg_loss)
 
