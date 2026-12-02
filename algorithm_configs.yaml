@@ -11,7 +11,7 @@
 #                                threshold, cooldown, min_lr (1e-7)           (default: none)
 #
 # --[no-]batch-size-finder / --[no-]lr-plateau on the command line override the
-# config. Results go to <...>_algo=<name> folders (none for erm_default), so
+# config. Results go to <...>_algo=<name> folders, so
 # give a new name to every new combination of options.
 
 erm_default:

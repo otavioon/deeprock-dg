@@ -267,12 +267,12 @@ Logs go to `logs/` (regular), `logs_fewshot/` (DeepLab fewshot) or
 
 ```text
 logs/deeplab_aspp_pretrain_fullft_lr=0.001_algo=rsc_default/facies/aicrowd_seamai/0/
-     └ prefix ┘└head┘└weights┘└ train ┘└ if lr ≠ 1e-4 ┘└ if not erm_default┘└task┘ └seed┘
-logs_fewshot/deeplab_linear_pretrain_fullft_subset=random__perc=10/...
+     └ prefix ┘└head┘└weights┘└ train ┘└ if lr ≠ 1e-4 ┘└ algorithm config ┘└task┘ └seed┘
+logs_fewshot/deeplab_linear_pretrain_fullft_algo=erm_default_subset=random__perc=10/...
 ```
 
-The default ERM config adds no `_algo=` suffix, so these folder names are the
-same as before the algorithm API existed.
+Every folder name includes the algorithm config (`_algo=erm_default`,
+`_algo=rsc_default`, ...), which fixes the algorithm and the training options.
 
 ### 4. Slurm
 
@@ -368,7 +368,7 @@ and `reduce_lr_on_plateau_kwargs` (e.g. `patience: 10`, `factor: 0.3`).
 Unknown keys are rejected. The command-line flags `--[no-]batch-size-finder` /
 `--[no-]lr-plateau` (or `--batch-size-finder on|off` in the Slurm scripts)
 override a config. The folder name only carries the config name
-(`_algo=<name>`, none for `erm_default`), so use a new config name for each
+(`_algo=<name>`), so use a new config name for each
 combination of options.
 
 To try a new setting, add an entry (e.g. `rsc_warmup10`) and pass

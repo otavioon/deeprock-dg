@@ -99,6 +99,17 @@ The code is split into three parts:
 - With `max_steps`, validation runs every `max_steps // 10` steps.
 - With `debug_mode`, each stage is limited to 10 batches.
 - `batch_size_finder=True` adds `LoggedBatchSizeFinder` (`deeprock/callbacks.py`):
+  - **Evaluation check:** Lightning's trials only run training steps. Its
+    trials would also run validation whenever one happened to reach the end
+    of an epoch, and an out-of-memory error there breaks Lightning's state
+    restore, so validation is disabled during the search. After the search,
+    `eval_steps` (2) batches of every validation dataloader used during `fit`
+    are run: `val`, plus `test` when the test set is evaluated during
+    validation. They run in eval mode, without gradients, through the real
+    `validation_step`. On out-of-memory, the batch size is halved until they
+    fit. If a loader whose batch size the finder does not set fails, such as
+    the test pass at `eval_batch_size`, the run stops with a clear error. The
+    result is saved under `eval_check` in `run_info.yaml`.
   - **Search:** Lightning's `BatchSizeFinder` runs at the start of `fit`,
     starting from the datamodule's `batch_size` instead of 2. During the
     trials, Lightning disables the loggers and the other callbacks, then
@@ -557,7 +568,7 @@ To evaluate a new backbone, copy `eval_sfm.py`, change `build_backbone`,
 `prefix` and `benchmark_kwargs`, and add a case to `eval_toptop.sh` for Slurm.
 
 Experiment folder name:
-`<prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>][_algo=<config>][_subset=<type>__<size>]`.
+`<prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>]_algo=<config>[_subset=<type>__<size>]`.
 
 ---
 

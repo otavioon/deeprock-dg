@@ -162,6 +162,12 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
     - a cap: never above `max_batch_size` (if given), nor above the training
       set size (Lightning stops at the dataset size but may keep a larger value,
       which with `drop_last` would leave no training batch);
+    - an evaluation check: Lightning's trials only run training steps, but
+      during `fit` the validation pass (and the test pass when the test set is
+      evaluated during validation) also runs at these batch sizes. After the
+      search, `eval_steps` batches of every validation dataloader are run
+      (eval mode, no gradients, the real `validation_step` with logging muted);
+      on out-of-memory the batch size is halved until they fit;
     - banners on screen before and after the search;
     - train metrics / running train loss reset afterwards (the trial steps run
       the real training step; Lightning restores the weights but not these);
@@ -181,6 +187,8 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
         max_trials: int = 25,
         max_batch_size: Optional[int] = None,
         batch_arg_name: str = "batch_size",
+        eval_check: bool = True,
+        eval_steps: int = 2,
     ) -> None:
         super().__init__(
             mode=mode,
@@ -191,7 +199,76 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
         )
         self._init_from_datamodule = init_val is None
         self.max_batch_size = max_batch_size
+        self.eval_check = eval_check
+        self.eval_steps = eval_steps
         self.result: Dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ #
+    def _run_eval_passes(self, trainer: "L.Trainer", pl_module: "L.LightningModule") -> Dict[str, Any]:
+        """Run `eval_steps` batches of each validation dataloader used during
+        fit (val, and test when evaluated during validation). Raises on
+        out-of-memory. Returns the batch size of each loader."""
+        loaders = trainer.datamodule.val_dataloader()
+        if not isinstance(loaders, (list, tuple)):
+            loaders = [loaders]
+        names = ["val", "test"] + [f"val_{i}" for i in range(2, len(loaders))]
+        model = getattr(pl_module, "model", pl_module)
+        saved_log = model.__dict__.get("log")
+        was_training = pl_module.training
+        checked = {}
+        try:
+            model.log = lambda *args, **kwargs: None      # no logging outside the loops
+            pl_module.eval()
+            with torch.no_grad():
+                for idx, loader in enumerate(loaders):
+                    try:
+                        for i, batch in enumerate(loader):
+                            if i >= self.eval_steps:
+                                break
+                            batch = trainer.strategy.batch_to_device(batch)
+                            pl_module.validation_step(batch, i, idx)
+                    except RuntimeError as e:
+                        e.deeprock_loader = (names[idx], loader.batch_size)
+                        raise
+                    checked[names[idx]] = loader.batch_size
+        finally:
+            if saved_log is not None:
+                model.log = saved_log
+            else:
+                model.__dict__.pop("log", None)
+            pl_module.train(was_training)
+        return checked
+
+    def _check_eval(self, trainer: "L.Trainer", pl_module: "L.LightningModule", batch_size: int):
+        """Largest batch size <= `batch_size` whose evaluation passes fit."""
+        from lightning.pytorch.utilities.memory import garbage_collection_cuda, is_oom_error
+
+        datamodule = trainer.datamodule
+        tried = []
+        while True:
+            setattr(datamodule, self._batch_arg_name, batch_size)
+            try:
+                garbage_collection_cuda()
+                checked = self._run_eval_passes(trainer, pl_module)
+                tried.append({"batch_size": batch_size, "ok": True})
+                return batch_size, {"eval_steps": self.eval_steps, "tried": tried, "loader_batch_sizes": checked}
+            except RuntimeError as e:
+                if not is_oom_error(e):
+                    raise
+                garbage_collection_cuda()
+                loader_name, loader_bs = getattr(e, "deeprock_loader", ("val", batch_size))
+                tried.append({"batch_size": batch_size, "ok": False, "failed_loader": loader_name})
+                if loader_bs != batch_size:
+                    # e.g. the test pass during validation, which uses eval_batch_size:
+                    # a smaller training batch size does not help
+                    raise RuntimeError(
+                        f"Batch size finder: the '{loader_name}' pass (batch size {loader_bs}, not set by the "
+                        f"batch size finder) does not fit in memory; reduce eval_batch_size"
+                    ) from e
+                if batch_size <= 1:
+                    raise RuntimeError("Batch size finder: the evaluation passes do not fit even with batch size 1") from e
+                print(f"Batch size {batch_size} failed in the evaluation passes, trying batch size {batch_size // 2}", flush=True)
+                batch_size //= 2
 
     def scale_batch_size(self, trainer: "L.Trainer", pl_module: "L.LightningModule") -> None:
         datamodule = trainer.datamodule
@@ -207,7 +284,20 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
             + f"; configured batch size={initial})"
         )
         t0 = time.time()
-        super().scale_batch_size(trainer, pl_module)
+        # The training trials must not enter validation: Lightning runs it only
+        # when a trial happens to reach the end of an epoch, and an
+        # out-of-memory there breaks its state restore (KeyError
+        # 'limit_eval_batches'). The validation/test passes are checked
+        # explicitly below instead.
+        epoch_loop = trainer.fit_loop.epoch_loop
+        patched = hasattr(epoch_loop, "_should_check_val_fx")
+        if patched:
+            epoch_loop._should_check_val_fx = lambda *args, **kwargs: False
+        try:
+            super().scale_batch_size(trainer, pl_module)
+        finally:
+            if patched:
+                del epoch_loop._should_check_val_fx   # back to the class method
         found = int(self.optimal_batch_size)
 
         # Caps: user limit and training set size
@@ -221,7 +311,14 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
             used, capped_by = int(self.max_batch_size), "max_batch_size"
         if n_train and used > n_train:
             used, capped_by = int(n_train), "train_dataset_size"
-        if used != found:
+
+        eval_result = None
+        if self.eval_check:
+            _banner(f"Batch size finder: checking the validation/test passes at batch size {used}")
+            checked_size, eval_result = self._check_eval(trainer, pl_module, used)
+            if checked_size != used:
+                used, capped_by = checked_size, "eval_passes"
+        if used != found or getattr(datamodule, self._batch_arg_name) != used:
             setattr(datamodule, self._batch_arg_name, used)
             try:  # reload the dataloaders with the capped batch size
                 from lightning.pytorch.tuner.batch_size_scaling import _reset_dataloaders
@@ -257,6 +354,7 @@ class LoggedBatchSizeFinder(BatchSizeFinder):
             "found_batch_size": found,
             "used_batch_size": used,
             "capped_by": capped_by,
+            "eval_check": eval_result if self.eval_check else {"enabled": False},
             "train_dataset_size": n_train,
             "search_seconds": round(time.time() - t0, 1),
         }

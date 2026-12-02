@@ -8,9 +8,8 @@ One script per backbone, with `--eval regular|fewshot`:
   max_steps = (train_samples // batch_size) * 100 // 10 steps.
   Logs: <logs_root["fewshot"]>/<model_name>_subset=<type>__<size>/<task>/<seed>/...
 
-<model_name> = <prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>][_algo=<config>]
-(`_lr` only when lr != 1e-4, `_algo` only when the algorithm config is not
-`erm_default`, so ERM keeps the pre-algorithm-API folder names).
+<model_name> = <prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>]_algo=<config>
+(`_lr` only when lr != 1e-4; `_algo=<config>` always, e.g. `_algo=erm_default`).
 """
 
 import argparse
@@ -209,9 +208,8 @@ def parse_args(spec: EvalSpec, argv: Optional[List[str]] = None) -> argparse.Nam
 
 def model_name(spec: EvalSpec, args: argparse.Namespace) -> str:
     lr_str = "" if args.lr == DEFAULT_LR else f"_lr={args.lr}"
-    algo_str = (
-        "" if args.algorithm_config == DEFAULT_ALGORITHM_CONFIG else f"_algo={args.algorithm_config}"
-    )
+    # The algorithm config always names the folder (its options decide the run)
+    algo_str = f"_algo={args.algorithm_config}"
     return (
         f"{spec.prefix(args)}_{args.prediction_head}_"
         f"{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}"
