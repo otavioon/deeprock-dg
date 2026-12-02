@@ -342,3 +342,46 @@ class ReduceLROnPlateauCallback(Callback):
     @property
     def summary(self) -> Dict[str, Any]:
         return {"enabled": True, "monitor": self.monitor, **self.kwargs, "reductions": self.history}
+
+
+class RunInfoUpdater(Callback):
+    """When training actually starts (after a possible batch size search), add
+    the resolved values to run_info.yaml and print them:
+
+    - `datamodule`: recomputed with the batch size actually used (batches per
+      epoch, ...);
+    - `loop`: train/val batches, total training steps, validation schedule;
+    - `batch_size_finder`: the search result (when enabled).
+    """
+
+    def __init__(self, path, batch_size_finder: Optional["LoggedBatchSizeFinder"] = None):
+        self.path = Path(path)
+        self.batch_size_finder = batch_size_finder
+
+    def on_train_start(self, trainer: "L.Trainer", pl_module: "L.LightningModule") -> None:
+        if not trainer.is_global_zero:
+            return
+        from deeprock.metadata import datamodule_info, loop_info, update_run_info
+
+        dm = trainer.datamodule
+        loop = loop_info(trainer)
+        updates: Dict[str, Any] = {"datamodule": datamodule_info(dm), "loop": loop}
+        if self.batch_size_finder is not None and self.batch_size_finder.result:
+            updates["batch_size_finder"] = self.batch_size_finder.result
+        update_run_info(self.path, updates)
+
+        val = loop.get("val_batches")
+        val_text = (
+            " + ".join(str(v) for v in val) + (" (val + test)" if isinstance(val, list) and len(val) > 1 else "")
+            if isinstance(val, list) else str(val)
+        )
+        schedule = (
+            f"every {loop['validation_every_n_epochs']} epoch(s)" if loop.get("validation_every_n_epochs")
+            else f"every {loop.get('validation_every_n_steps')} steps"
+        )
+        _banner(
+            f"Training: batch size {getattr(dm, 'batch_size', '?')} | "
+            f"{loop.get('train_batches_per_epoch')} train batches/epoch | {val_text} val batches | "
+            f"{loop.get('total_training_steps')} steps (~{loop.get('epochs_planned')} epochs) | "
+            f"validation {schedule} ({loop.get('validations_planned')} planned)"
+        )

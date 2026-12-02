@@ -1,5 +1,23 @@
+# Experiment configs for eval_deeplab.py / eval_sfm.py (--algorithm_config NAME).
+#
+# Keys:
+#   algorithm                    erm | rsc                                    (required)
+#   algorithm_kwargs             options of the algorithm                     (default: none)
+#   batch_size_finder            search the largest batch size that fits      (default: true)
+#   batch_size_finder_kwargs     mode (power|binsearch), steps_per_trial, max_trials,
+#                                init_val, max_batch_size                     (default: none)
+#   reduce_lr_on_plateau         ReduceLROnPlateau on val_loss                (default: true)
+#   reduce_lr_on_plateau_kwargs  monitor, factor (0.5), patience (5 validations),
+#                                threshold, cooldown, min_lr (1e-7)           (default: none)
+#
+# --[no-]batch-size-finder / --[no-]lr-plateau on the command line override the
+# config. Results go to <...>_algo=<name> folders (none for erm_default), so
+# give a new name to every new combination of options.
+
 erm_default:
   algorithm: erm
+  batch_size_finder: true
+  reduce_lr_on_plateau: true
 
 rsc_default:
   algorithm: rsc
@@ -7,3 +25,22 @@ rsc_default:
     rsc_f_drop_factor: 0.333
     rsc_b_drop_factor: 0.333
     warmup_epochs: 5
+  batch_size_finder: true
+  reduce_lr_on_plateau: true
+
+# ERM with the task's fixed batch size and a constant learning rate
+erm_fixed:
+  algorithm: erm
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
+# Example with options:
+# erm_bs256_patience10:
+#   algorithm: erm
+#   batch_size_finder: true
+#   batch_size_finder_kwargs:
+#     max_batch_size: 256
+#   reduce_lr_on_plateau: true
+#   reduce_lr_on_plateau_kwargs:
+#     patience: 10
+#     factor: 0.3

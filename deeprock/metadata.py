@@ -187,6 +187,60 @@ def _environment_info() -> Dict[str, Any]:
     return info
 
 
+def datamodule_info(datamodule: Any) -> Dict[str, Any]:
+    """Public alias of the datamodule section of run_info.yaml (recomputed
+    with the datamodule's current values, e.g. after a batch size search)."""
+    return _datamodule_info(datamodule)
+
+
+def loop_info(trainer: Any) -> Dict[str, Any]:
+    """Batch/step counts of a Lightning Trainer once its dataloaders are set up
+    (e.g. at on_train_start): batches per epoch, validation schedule and the
+    total number of training steps."""
+    def num(v):
+        if v is None:
+            return None
+        if isinstance(v, (list, tuple)):
+            return [num(x) for x in v]
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return str(v)
+        return None if f == float("inf") else (int(f) if f.is_integer() else f)
+
+    max_steps = _safe(lambda: trainer.max_steps)
+    max_epochs = _safe(lambda: trainer.max_epochs)
+    train_batches = num(_safe(lambda: trainer.num_training_batches))
+    val_check_batch = num(_safe(lambda: trainer.val_check_batch))
+    total_steps = num(_safe(lambda: trainer.estimated_stepping_batches))
+    check_every_n_epoch = _safe(lambda: trainer.check_val_every_n_epoch)
+    if check_every_n_epoch is None and val_check_batch:
+        validations = total_steps // val_check_batch if total_steps else None
+    elif check_every_n_epoch and max_epochs and max_epochs > 0:
+        validations = max_epochs // check_every_n_epoch
+    else:
+        validations = None
+    return {
+        "max_epochs": max_epochs if max_epochs is not None and max_epochs >= 0 else None,
+        "max_steps": max_steps if max_steps is not None and max_steps >= 0 else None,
+        "train_batches_per_epoch": train_batches,
+        "val_batches": num(_safe(lambda: trainer.num_val_batches)),  # one per validation dataloader (val[, test])
+        "total_training_steps": total_steps,
+        "epochs_planned": (
+            -(-total_steps // train_batches) if total_steps and train_batches else max_epochs
+        ),
+        "validation_every_n_epochs": check_every_n_epoch,
+        "validation_every_n_steps": val_check_batch if check_every_n_epoch is None else None,
+        "validations_planned": validations,
+        # as given to Lightning: a float is a fraction (1.0 = all), an int a count
+        "limit_train_batches": _safe(lambda: trainer.limit_train_batches),
+        "limit_val_batches": _safe(lambda: trainer.limit_val_batches),
+        "precision": str(_safe(lambda: trainer.precision)),
+        "devices": num(_safe(lambda: trainer.num_devices)),
+        "world_size": num(_safe(lambda: trainer.world_size)),
+    }
+
+
 def update_run_info(path, updates: Dict[str, Any]) -> None:
     """Add/replace top-level sections of an existing run_info.yaml (e.g. values
     only known after training, such as the batch size found). Never raises."""

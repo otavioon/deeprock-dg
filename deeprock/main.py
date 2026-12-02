@@ -27,7 +27,7 @@ from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.outputs import output_log_paths, using_redirected_outputs
 from deeprock.metadata import build_run_info, update_run_info
-from deeprock.callbacks import DeviceStatsCSVMonitor, LoggedBatchSizeFinder, ReduceLROnPlateauCallback
+from deeprock.callbacks import DeviceStatsCSVMonitor, LoggedBatchSizeFinder, ReduceLROnPlateauCallback, RunInfoUpdater
 from deeprock.loggers import MergingCSVLogger
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
@@ -484,6 +484,7 @@ def benchmark(
                         batch_size_finder_kwargs=batch_size_finder_kwargs,
                         reduce_lr_on_plateau=reduce_lr_on_plateau,
                         reduce_lr_on_plateau_kwargs=reduce_lr_on_plateau_kwargs,
+                        run_info_path=run_dir / "run_info.yaml",
                     )
                     # Values only known after training (batch size found, LR reductions)
                     update_run_info(run_dir / "run_info.yaml", train_summary)
@@ -535,9 +536,12 @@ def train(
     batch_size_finder_kwargs=None,
     reduce_lr_on_plateau=False,
     reduce_lr_on_plateau_kwargs=None,
+    run_info_path=None,
 ):
-    """Fit the model. Returns a summary (batch size finder / LR scheduler
-    results) that `benchmark()` adds to run_info.yaml."""
+    """Fit the model. `run_info_path` gets the resolved batch size and batch
+    counts as soon as training starts. Returns a summary (batch size finder,
+    final progress, LR scheduler results) that `benchmark()` adds to
+    run_info.yaml after training."""
 
     # One row per epoch: train, val and val_test (test during validation)
     # metrics of the same epoch share a line in train/metrics.csv
@@ -615,6 +619,9 @@ def train(
             trainer.callbacks.insert(0, bsf_cb)
     else:
         summary["batch_size_finder"] = {"enabled": False}
+    if run_info_path is not None:
+        # after the batch size finder (which runs at on_fit_start)
+        trainer.callbacks.append(RunInfoUpdater(run_info_path, batch_size_finder=bsf_cb))
 
     # Train + Val
     trainer.fit(model, datamodule)
@@ -624,6 +631,11 @@ def train(
     summary["batch_size_used"] = {
         "train": getattr(datamodule, "batch_size", None),
         "eval": getattr(datamodule, "eval_batch_size", None),
+    }
+    summary["training_progress"] = {
+        "epochs_completed": trainer.current_epoch,
+        "global_step": trainer.global_step,
+        "stopped_early": bool(getattr(trainer, "should_stop", False)),
     }
     summary["reduce_lr_on_plateau"] = plateau_cb.summary if plateau_cb is not None else {"enabled": False}
     if plateau_cb is not None and trainer.optimizers:

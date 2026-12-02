@@ -41,8 +41,46 @@ NO_NORM_TASKS = [
     "super_resolution:seismic_super_resolution",
 ]
 
-with open(ALGORITHM_CONFIGS_FILE, "r", encoding="utf-8") as f:
-    VALID_ALGORITHM_CONFIGS: Dict[str, Dict[str, Any]] = yaml.safe_load(f)
+# Keys an experiment config (algorithm_configs.yaml) may set. Training options
+# missing from a config take TRAINING_OPTION_DEFAULTS; the --[no-]batch-size-finder
+# / --[no-]lr-plateau flags override both.
+TRAINING_OPTION_DEFAULTS: Dict[str, Any] = {
+    "batch_size_finder": True,
+    "batch_size_finder_kwargs": {},
+    "reduce_lr_on_plateau": True,
+    "reduce_lr_on_plateau_kwargs": {},
+}
+CONFIG_KEYS = {"algorithm", "algorithm_kwargs", *TRAINING_OPTION_DEFAULTS}
+
+
+def load_algorithm_configs(path: str) -> Dict[str, Dict[str, Any]]:
+    with open(path, "r", encoding="utf-8") as f:
+        configs = yaml.safe_load(f) or {}
+    for name, cfg in configs.items():
+        if not isinstance(cfg, dict) or "algorithm" not in cfg:
+            raise ValueError(f"{path}: config '{name}' must be a mapping with an 'algorithm' key")
+        unknown = set(cfg) - CONFIG_KEYS
+        if unknown:
+            raise ValueError(f"{path}: config '{name}' has unknown keys {sorted(unknown)} (allowed: {sorted(CONFIG_KEYS)})")
+        for key in ("batch_size_finder", "reduce_lr_on_plateau"):
+            if key in cfg and not isinstance(cfg[key], bool):
+                raise ValueError(f"{path}: config '{name}': {key} must be true or false")
+    return configs
+
+
+VALID_ALGORITHM_CONFIGS: Dict[str, Dict[str, Any]] = load_algorithm_configs(ALGORITHM_CONFIGS_FILE)
+
+
+def training_options(config: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
+    """benchmark() training options: from the config, unless overridden on the command line."""
+    options = {key: config.get(key, default) for key, default in TRAINING_OPTION_DEFAULTS.items()}
+    options["batch_size_finder_kwargs"] = dict(options["batch_size_finder_kwargs"] or {})
+    options["reduce_lr_on_plateau_kwargs"] = dict(options["reduce_lr_on_plateau_kwargs"] or {})
+    if args.batch_size_finder is not None:
+        options["batch_size_finder"] = args.batch_size_finder
+    if args.lr_plateau is not None:
+        options["reduce_lr_on_plateau"] = args.lr_plateau
+    return options
 
 
 @dataclass
@@ -124,23 +162,23 @@ def build_parser(spec: EvalSpec) -> argparse.ArgumentParser:
     parser.add_argument(
         "--batch-size-finder",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
         help="Search the largest training batch size that fits in memory before training "
-        "(adds _bsf to the log folder name)",
+        "(default: the algorithm config's batch_size_finder, or on)",
     )
     parser.add_argument(
         "--lr-plateau",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="ReduceLROnPlateau on val_loss (factor 0.5, patience 5 validations) "
-        "(adds _rop to the log folder name)",
+        default=None,
+        help="ReduceLROnPlateau on val_loss "
+        "(default: the algorithm config's reduce_lr_on_plateau, or on)",
     )
     parser.add_argument(
         "--progress-bar-refresh-rate",
         type=int,
         default=None,
         help="Progress bar refresh rate in steps; 0 disables it "
-        "(default depends on the backbone/eval type: regular=disabled, fewshot=50)",
+        "(default depends on the eval type: regular=20, fewshot=50)",
     )
     parser.add_argument(
         "--subset_type",
@@ -178,9 +216,6 @@ def model_name(spec: EvalSpec, args: argparse.Namespace) -> str:
         f"{spec.prefix(args)}_{args.prediction_head}_"
         f"{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}"
         f"{lr_str}{algo_str}"
-        # Training options that change results get their own folders, so runs
-        # with/without them never mix (or get skipped by skip_completed).
-        f"{'_bsf' if args.batch_size_finder else ''}{'_rop' if args.lr_plateau else ''}"
     )
 
 
@@ -234,6 +269,7 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
     algorithm_config = VALID_ALGORITHM_CONFIGS[args.algorithm_config]
     algorithm = algorithm_config["algorithm"]
     algorithm_kwargs = dict(algorithm_config.get("algorithm_kwargs") or {})
+    options = training_options(algorithm_config, args)
     eval_defaults = {
         k: v
         for k, v in spec.eval_defaults.get(args.eval_type, {}).items()
@@ -252,6 +288,8 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
             print(
                 f"**Running {task} ({args.eval_type}) with {spec.prefix(args)} + {args.prediction_head} head"
                 f"\n\talgorithm_config: {args.algorithm_config} ({algorithm}, {algorithm_kwargs})"
+                f"\n\tbatch_size_finder: {options['batch_size_finder']} {options['batch_size_finder_kwargs'] or ''}"
+                f"\n\treduce_lr_on_plateau: {options['reduce_lr_on_plateau']} {options['reduce_lr_on_plateau_kwargs'] or ''}"
                 f"\n\tfreeze_backbone: {args.freeze}\n\tseed: {args.seed}\n\trandom: {args.random}"
                 f"\n\tnorm: {norm}\n\t{exp_kwargs}\n\tLog dir: {logs_dir}"
             )
@@ -279,8 +317,7 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                 skip_completed=args.skip_completed,
                 stages=args.stages,
                 bsds_path=BSDS_PATH,
-                batch_size_finder=args.batch_size_finder,
-                reduce_lr_on_plateau=args.lr_plateau,
+                **options,
                 run_metadata={
                     "script": script,
                     "script_args": vars(args),
@@ -290,6 +327,7 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                         "file": ALGORITHM_CONFIGS_FILE,
                         **algorithm_config,
                     },
+                    "training_options": options,
                     "backbone_weights": backbone.weights,
                     **exp_meta,
                 },

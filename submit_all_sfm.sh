@@ -12,8 +12,9 @@ ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain
 HEADS="pup"
 ALGORITHMS_CONFIGS="erm_default rsc_default"
-BSF="on"        # batch size finder: on|off
-PLATEAU="on"    # ReduceLROnPlateau: on|off
+# Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
+BSF="config"        # batch size finder
+PLATEAU="config"    # ReduceLROnPlateau
 SEEDS="0 1 2"
 
 COUNTER=0

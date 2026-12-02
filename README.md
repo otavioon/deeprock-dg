@@ -256,9 +256,9 @@ python eval_sfm.py --help
 | `--lr` | Learning rate (default `1e-4`) |
 | `--tasks` | Subset of the script's tasks (`task_images` in the script) |
 | `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
-| `--[no-]batch-size-finder` | Search the largest training batch size that fits in memory before training (default: on; adds `_bsf` to the folder name) |
-| `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations; default: on; adds `_rop` to the folder name) |
-| `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: off for regular, 50 for fewshot |
+| `--[no-]batch-size-finder` | Search the largest training batch size that fits in memory before training. Overrides the algorithm config's `batch_size_finder` (default: on) |
+| `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations). Overrides the algorithm config's `reduce_lr_on_plateau` (default: on) |
+| `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: 20 for regular, 50 for fewshot |
 | `--subset_type` | (fewshot) `random`, `binary_tree` |
 | `--vit b\|l` | (SFM) ViT size |
 
@@ -302,7 +302,10 @@ Each run (task, seed) gets its own folder:
 <logs_dir>/<task>/<dataset>/<execution_id>/
 ├── config.yaml            # every benchmark() argument (reload with `python -m deeprock.cli --config`)
 ├── run_info.yaml          # values resolved at runtime: batch sizes, dataset sizes, shapes,
-│                          #   parameter counts, versions, git commit, and your run_metadata
+│                          #   parameter counts, versions, git commit, and your run_metadata;
+│                          #   updated when training starts (batch size actually used, `loop`:
+│                          #   train/val batches, total steps, validation schedule, batch size
+│                          #   finder result) and after it (progress, LR reductions)
 ├── outputs/               # copies of stdout/stderr: {stdout,stderr}_<stages>_<timestamp>.log
 ├── TRAIN_START, TRAIN_DONE, EVALUATE_DONE    # stage markers (timestamps)
 ├── checkpoints/
@@ -342,6 +345,8 @@ The evaluation scripts read named configs from `algorithm_configs.yaml`:
 ```yaml
 erm_default:
   algorithm: erm
+  batch_size_finder: true          # optional, default true
+  reduce_lr_on_plateau: true       # optional, default true
 
 rsc_default:
   algorithm: rsc
@@ -349,7 +354,22 @@ rsc_default:
     rsc_f_drop_factor: 0.333
     rsc_b_drop_factor: 0.333
     warmup_epochs: 5
+  batch_size_finder: true
+  reduce_lr_on_plateau: true
+
+erm_fixed:                         # task batch size, constant learning rate
+  algorithm: erm
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
 ```
+
+A config can also set `batch_size_finder_kwargs` (e.g. `max_batch_size: 256`)
+and `reduce_lr_on_plateau_kwargs` (e.g. `patience: 10`, `factor: 0.3`).
+Unknown keys are rejected. The command-line flags `--[no-]batch-size-finder` /
+`--[no-]lr-plateau` (or `--batch-size-finder on|off` in the Slurm scripts)
+override a config. The folder name only carries the config name
+(`_algo=<name>`, none for `erm_default`), so use a new config name for each
+combination of options.
 
 To try a new setting, add an entry (e.g. `rsc_warmup10`) and pass
 `--algorithm_config rsc_warmup10`. To implement a new algorithm, see

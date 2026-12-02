@@ -24,8 +24,8 @@ LR="1e-4"
 VIT="b"
 ALGORITHM_CONFIG="erm_default"
 STAGES="train+evaluate"
-BSF="on"            # batch size finder
-PLATEAU="on"        # ReduceLROnPlateau
+BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | on | off
+PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
 
 # Tasks per backbone (empty = script default, see task_images in eval_<backbone>.py)
@@ -56,8 +56,8 @@ Options:
   --vit  b|l                (sfm only) ViT size (default: b)
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
-  --batch-size-finder on|off  Search the largest batch size that fits before training (default: on)
-  --lr-plateau on|off       ReduceLROnPlateau on val_loss (default: on)
+  --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
+  --lr-plateau config|on|off         ReduceLROnPlateau on val_loss (default: config)
   --tasks "T1 T2"           Tasks to run (default: per-backbone list at the top of this file)
   -h, --help                Show this help
 USAGE
@@ -112,8 +112,8 @@ case "$STAGES" in
     *) echo "Error: --stages must be train, evaluate or train+evaluate"; exit 1 ;;
 esac
 
-case "$BSF" in on|off) ;; *) echo "Error: --batch-size-finder must be on or off"; exit 1 ;; esac
-case "$PLATEAU" in on|off) ;; *) echo "Error: --lr-plateau must be on or off"; exit 1 ;; esac
+case "$BSF" in config|on|off) ;; *) echo "Error: --batch-size-finder must be config, on or off"; exit 1 ;; esac
+case "$PLATEAU" in config|on|off) ;; *) echo "Error: --lr-plateau must be config, on or off"; exit 1 ;; esac
 
 EXTRA_ARGS=""
 case "$BACKBONE" in
@@ -156,7 +156,9 @@ fi
 if [[ -n "$TASKS_OVERRIDE" ]]; then
     read -r -a TASKS <<< "$TASKS_OVERRIDE"
 fi
+[[ "$BSF" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --batch-size-finder"
 [[ "$BSF" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-batch-size-finder"
+[[ "$PLATEAU" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --lr-plateau"
 [[ "$PLATEAU" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-lr-plateau"
 
 TASKS_ARG=""
@@ -182,7 +184,7 @@ CMD="singularity exec --nv -B /tatu/unicamp_spfm -B /tatu/tgml/output_FM --env P
 
 echo "Running command: $CMD"
 
-JOB_NAME="DeepRock_${NAME}_${EVAL}_${HEAD}_${EXP_NO}_${SEED}_${LR}_${ALGORITHM_CONFIG}$([[ $BSF == on ]] && echo _bsf)$([[ $PLATEAU == on ]] && echo _rop)"
+JOB_NAME="DeepRock_${NAME}_${EVAL}_${HEAD}_${EXP_NO}_${SEED}_${LR}_${ALGORITHM_CONFIG}"
 echo "${JOB_NAME}"
 
 if [[ -n "$SLURM_JOB_ID" ]]; then
