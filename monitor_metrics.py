@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Interactive monitor for DeepRock training metrics.
+
+Serves a local web page that lists the runs under one or more log folders
+(any `<run>/train/metrics.csv`), and plots any logged metric as line charts
+(x = epoch, with the step in parenthesis). Several panes can show different
+metrics of the same runs. Files are re-read on every refresh, so the page
+follows runs that are still training. Empty cells (Lightning writes partial
+rows) and non-numeric values are ignored.
+
+Usage (from the repository root):
+
+    python monitor_metrics.py                         # logs/, logs_fewshot/, ... (those that exist)
+    python monitor_metrics.py --log-dir logs logs_teste --port 8050
+    # on a cluster node, then from your machine:
+    ssh -L 8050:localhost:8050 <node>                 # open http://localhost:8050
+
+Only the Python standard library is needed. The server listens on 127.0.0.1
+unless `--host` says otherwise. It only reads metrics.csv files of runs found
+under the given folders (or folders added from the page).
+"""
+
+import argparse
+import csv
+import json
+import math
+import os
+import sys
+import threading
+import time
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+HTML_FILE = Path(__file__).resolve().with_name("monitor_metrics.html")
+DEFAULT_ROOTS = ["logs", "logs_fewshot", "logs_fewshot_sfm", "logs_teste"]
+# x-axis columns: never plotted as metrics
+INDEX_COLUMNS = {"epoch", "step"}
+
+
+class MetricsStore:
+    """Finds runs under the log roots and parses (cached) metrics.csv files."""
+
+    def __init__(self, roots: List[Path]):
+        self.lock = threading.Lock()
+        self.roots: List[Path] = []
+        self.runs: Dict[str, Path] = {}  # run id -> run dir
+        self._cache: Dict[Path, Tuple[float, int, dict]] = {}
+        for root in roots:
+            self.add_root(root)
+
+    # ------------------------------------------------------------------ #
+    def add_root(self, root: Path) -> Path:
+        root = Path(root).expanduser()
+        if not root.is_dir():
+            raise FileNotFoundError(f"Not a directory: {root}")
+        root = root.resolve()
+        with self.lock:
+            if root not in self.roots:
+                self.roots.append(root)
+        return root
+
+    @staticmethod
+    def _display(path: Path) -> str:
+        try:
+            return str(path.relative_to(Path.cwd()))
+        except ValueError:
+            return str(path)
+
+    def scan(self) -> List[dict]:
+        runs = []
+        found: Dict[str, Path] = {}
+        for root in list(self.roots):
+            for metrics_file in sorted(root.rglob("train/metrics.csv")):
+                run_dir = metrics_file.parent.parent
+                run_id = self._display(run_dir)
+                if run_id in found:
+                    continue
+                found[run_id] = run_dir
+                try:
+                    stat = metrics_file.stat()
+                except OSError:
+                    continue
+                if (run_dir / "EVALUATE_DONE").exists():
+                    status = "evaluated"
+                elif (run_dir / "TRAIN_DONE").exists():
+                    status = "trained"
+                else:
+                    status = "training"
+                runs.append(
+                    {
+                        "id": run_id,
+                        "root": self._display(root),
+                        "name": str(run_dir.relative_to(root)),
+                        "status": status,
+                        "mtime": stat.st_mtime,
+                    }
+                )
+        with self.lock:
+            self.runs = found
+        return runs
+
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _number(value: Optional[str]) -> Optional[float]:
+        if value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
+
+    def _parse(self, path: Path) -> dict:
+        # metric -> {(epoch, step): value}. A metric logged in several rows of
+        # the same (epoch, step) (Lightning's default CSV writes train_loss on
+        # both the validation-end and the train-epoch-end row) keeps one point:
+        # the last value written.
+        points: Dict[str, Dict[Tuple, float]] = {}
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                epoch = self._number(row.get("epoch"))
+                step = self._number(row.get("step"))
+                if epoch is None and step is None:
+                    continue
+                for key, raw in row.items():
+                    if key is None or key in INDEX_COLUMNS:
+                        continue
+                    value = self._number(raw)
+                    if value is None:
+                        continue  # null / empty / non-numeric cell
+                    points.setdefault(key, {})[(epoch, step)] = value
+        order = lambda p: (p[1] if p[1] is not None else -1, p[0] if p[0] is not None else -1)
+        series = {
+            key: sorted(([e, s, v] for (e, s), v in pts.items()), key=order)
+            for key, pts in points.items()
+        }
+        return {"series": series}
+
+    def metrics(self, run_id: str) -> dict:
+        with self.lock:
+            run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            self.scan()
+            with self.lock:
+                run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            raise KeyError(run_id)
+        path = run_dir / "train" / "metrics.csv"
+        stat = path.stat()
+        cached = self._cache.get(path)
+        if cached and cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+            data = cached[2]
+        else:
+            data = self._parse(path)
+            self._cache[path] = (stat.st_mtime, stat.st_size, data)
+        return {"id": run_id, "mtime": stat.st_mtime, **data}
+
+
+def make_handler(store: MetricsStore):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # quiet
+            pass
+
+        def _send(self, status: int, body: bytes, content_type: str):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, payload, status=HTTPStatus.OK):
+            self._send(status, json.dumps(payload).encode("utf-8"), "application/json")
+
+        def do_GET(self):
+            url = urlparse(self.path)
+            query = parse_qs(url.query)
+            try:
+                if url.path in ("/", "/index.html"):
+                    self._send(HTTPStatus.OK, HTML_FILE.read_bytes(), "text/html; charset=utf-8")
+                elif url.path == "/api/runs":
+                    runs = store.scan()
+                    self._json(
+                        {
+                            "roots": [store._display(r) for r in store.roots],
+                            "runs": runs,
+                            "time": time.time(),
+                        }
+                    )
+                elif url.path == "/api/add_root":
+                    root = store.add_root(Path(query.get("path", [""])[0]))
+                    self._json({"root": store._display(root)})
+                elif url.path == "/api/metrics":
+                    ids = query.get("run", [])
+                    out = {}
+                    for run_id in ids:
+                        try:
+                            out[run_id] = store.metrics(run_id)
+                        except (KeyError, OSError) as e:
+                            out[run_id] = {"id": run_id, "error": str(e), "series": {}}
+                    self._json({"runs": out, "time": time.time()})
+                else:
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+            except FileNotFoundError as e:
+                self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except Exception as e:  # keep serving
+                self._json({"error": repr(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    return Handler
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--log-dir", "-l", nargs="+", default=None,
+        help=f"Log folders to scan (default: those of {DEFAULT_ROOTS} that exist)",
+    )
+    parser.add_argument("--port", "-p", type=int, default=8050)
+    parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to listen on all interfaces")
+    parser.add_argument("--open", action="store_true", help="Open the page in a browser")
+    args = parser.parse_args(argv)
+
+    roots = args.log_dir or [d for d in DEFAULT_ROOTS if os.path.isdir(d)]
+    store = MetricsStore([])
+    for root in roots:
+        try:
+            store.add_root(Path(root))
+        except FileNotFoundError as e:
+            print(f"WARNING: {e}", file=sys.stderr)
+    if not store.roots:
+        print("No log folder found yet; add one from the page.", file=sys.stderr)
+
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(store))
+    url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
+    print(f"DeepRock metrics monitor on {url}")
+    print(f"Watching: {', '.join(store._display(r) for r in store.roots) or '(none)'}")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -37,6 +37,7 @@ input  ──►  backbone ──► adapter ──► prediction head ──►
 - [Outputs](#outputs)
 - [Training algorithms](#training-algorithms)
 - [Checking the status of experiments](#checking-the-status-of-experiments)
+- [Monitoring training metrics](#monitoring-training-metrics)
 - [`benchmark()` options](#benchmark-options)
 - [Tasks and datasets](#tasks-and-datasets)
 - [Preparing the datasets](#preparing-the-datasets)
@@ -376,6 +377,35 @@ flag (set when an evaluation is older than the training it evaluates).
 | `-t, --table-only` | Print only the table |
 
 ---
+
+## Monitoring training metrics
+
+`monitor_metrics.py` serves a small interactive page that plots `train/metrics.csv`
+of any runs, live:
+
+```bash
+python monitor_metrics.py                              # watches logs/, logs_fewshot/, logs_fewshot_sfm/, logs_teste/
+python monitor_metrics.py --log-dir logs logs_fewshot --port 8050
+# on a cluster node, then open http://localhost:8050 on your machine:
+ssh -L 8050:localhost:8050 <node>
+```
+
+- **Runs:** pick up to 8 runs in the sidebar. Each run keeps its color while
+  selected. The sidebar also shows each run's status (training / trained /
+  evaluated) and when its metrics were last updated. More log folders can be
+  added from the page.
+- **Panes:** each pane plots one or more metrics for every selected run (color
+  = run, dash = metric). Use **New pane** to watch other metrics of the same
+  runs. Each pane can also switch to a log-scale y axis or a table view.
+- **X axis:** `epoch (step)`, or `step`. Hover for a crosshair with the values
+  of every series.
+- **Refresh:** the **Refresh** button re-reads the `metrics.csv` files now,
+  and auto-refresh can run every 5 s to 1 min. Empty cells (Lightning writes
+  partial rows), `NaN` and non-numeric values are ignored.
+- **Copy link** gives a URL that reopens the same runs and panes
+  (`?run=<run>&pane=train_loss,val_loss&x=epoch`).
+
+Only the Python standard library is needed. It listens on `127.0.0.1` by default.
 
 ## `benchmark()` options
 
