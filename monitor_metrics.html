@@ -170,6 +170,46 @@
   .updated .live { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
   .updated .live.off { background: var(--axis); }
 
+  /* ---------- screens ---------- */
+  .tabs { display: flex; gap: 4px; margin: -4px 0 14px; border-bottom: 1px solid var(--border); }
+  .tabs button { border: 0; background: transparent; padding: 8px 14px; font-size: 14px; color: var(--ink-2); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 550; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  body[data-screen="board"] .charts-only { display: none !important; }
+  body:not([data-screen="board"]) .board-only { display: none !important; }
+
+  /* ---------- leaderboard ---------- */
+  .board-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); padding: 16px 18px 14px; }
+  .board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .board-head h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+  .board-head .sub { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .board-controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 14px; }
+  .board-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; color: var(--ink-2); }
+  .board-cols { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+  .ctl-label { font-size: 13px; color: var(--ink-2); flex: none; }
+  .board-table-wrap { margin-top: 10px; max-height: calc(100vh - 290px); min-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .board-table { table-layout: fixed; width: max-content; min-width: 100%; }
+  .board-table th { position: sticky; top: 0; z-index: 1; text-align: right; user-select: none; }
+  .board-table th:nth-child(2), .board-table td:nth-child(2) { text-align: left; }
+  .board-table th .th-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 6px; }
+  .board-table td { overflow: hidden; text-overflow: ellipsis; }
+  .board-table th.crit, .board-table td.crit { background: var(--accent-wash); }
+  .board-table td.rank { color: var(--ink-3); text-align: left; }
+  .board-table th:first-child, .board-table td.rank { text-align: left; }
+  .board-table tr.empty td { color: var(--ink-3); }
+  .board-table td.best { font-weight: 700; color: var(--good-ink); }
+  .board-table tbody tr:hover td { background: var(--hover); }
+  .run-cell { display: table-cell; }
+  .run-cell .dash, .run-cell .key-space { display: inline-block; width: 14px; margin-right: 7px; vertical-align: middle; }
+  .col-resize { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 2; }
+  .col-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 3px; width: 2px; border-radius: 1px; background: var(--border-strong); opacity: 0; }
+  th:hover .col-resize::after, .col-resize:hover::after { opacity: 1; }
+  .col-resize:hover::after { background: var(--accent); }
+  body.col-resizing { cursor: col-resize; user-select: none; }
+  .placeholder-inline { color: var(--ink-2); padding: 28px 4px; font-size: 13px; }
+
   /* ---------- panes ---------- */
   .panes { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 18px; }
   @media (max-width: 700px) { .panes { grid-template-columns: 1fr; } }
@@ -324,7 +364,7 @@
     <div class="side-section" style="padding-bottom:6px">
       <div class="side-title">Runs <span class="count" id="run-count"></span></div>
       <div class="row">
-        <input class="input" id="filter" placeholder="Filter runs (regex)…" aria-label="Filter runs (regular expression)">
+        <input class="input" id="filter" placeholder="Filter runs (regex or * wildcards)…" aria-label="Filter runs (regular expression or wildcards)" title="Wildcards: * any text, ? one character (e.g. sfm*pretrain*). Regular expressions: e.g. rsc|erm_default, lr0[1-3]">
         <button class="btn ghost" id="clear-sel" title="Deselect all runs">Clear</button>
       </div>
     </div>
@@ -332,8 +372,12 @@
   </aside>
 
   <main>
+    <div class="tabs" role="tablist" aria-label="Screens">
+      <button role="tab" data-screen="charts" aria-selected="true">Charts</button>
+      <button role="tab" data-screen="board" aria-selected="false">Leaderboard</button>
+    </div>
     <div class="toolbar">
-      <div class="seg" role="group" aria-label="X axis">
+      <div class="seg charts-only" role="group" aria-label="X axis">
         <button data-x="epoch" aria-pressed="true">Epoch (step)</button>
         <button data-x="step" aria-pressed="false">Step</button>
       </div>
@@ -350,21 +394,21 @@
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
       </button>
       <span class="updated" id="updated"><span class="live off"></span><span>Not loaded</span></span>
-      <div class="seg" role="group" aria-label="Hover values" id="hover-mode" title="Where hover values are shown">
+      <div class="seg charts-only" role="group" aria-label="Hover values" id="hover-mode" title="Where hover values are shown">
         <button data-hover="tooltip" aria-pressed="true" title="Floating box, pinned away from the pointer">Tooltip</button>
         <button data-hover="below" aria-pressed="false" title="Values in a strip under each chart (nothing covers the plot)">Below</button>
         <button data-hover="off" aria-pressed="false" title="Crosshair and markers only">Off</button>
       </div>
       <span class="spacer"></span>
-      <button class="btn ghost icon" id="shrink-all" title="Shrink all panes (not expanded, default height)" aria-label="Shrink all panes"></button>
-      <button class="btn ghost icon" id="copy-link" title="Copy a link to this view (runs and panes)" aria-label="Copy link to this view">
+      <button class="btn ghost icon charts-only" id="shrink-all" title="Shrink all panes (not expanded, default height)" aria-label="Shrink all panes"></button>
+      <button class="btn ghost icon charts-only" id="copy-link" title="Copy a link to this view (runs and panes)" aria-label="Copy link to this view">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5"/></svg>
       </button>
       <div class="settings-wrap">
         <button class="btn ghost icon" id="settings-btn" type="button" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false"></button>
         <div class="settings-menu" id="settings-menu" hidden role="dialog" aria-label="Settings">
           <div class="settings-title">Settings</div>
-          <label class="setting"><input type="checkbox" data-setting="regexFilter"><span>Run filter uses regular expressions</span></label>
+          <label class="setting"><input type="checkbox" data-setting="regexFilter"><span>Run filter also accepts regular expressions (wildcards * ? always work)</span></label>
           <label class="setting"><span>Runs that can be selected</span>
             <select class="select" data-setting="maxRuns"><option value="8">8 (one color each)</option><option value="16">16 (runs 9-16 in darker shades)</option></select></label>
           <label class="setting"><input type="checkbox" data-setting="expandedFirst"><span>Expanded panes first</span></label>
@@ -378,12 +422,13 @@
         </div>
       </div>
       <button class="btn ghost icon" id="theme" title="Theme: auto" aria-label="Theme: auto"></button>
-      <button class="btn primary" id="add-pane">
+      <button class="btn primary charts-only" id="add-pane">
         <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 1v10M1 6h10"/></svg>New pane
       </button>
     </div>
-    <div id="welcome"></div>
-    <div class="panes" id="panes"></div>
+    <div id="welcome" class="charts-only"></div>
+    <div class="panes charts-only" id="panes"></div>
+    <section id="board" class="board-only" aria-label="Leaderboard"></section>
   </main>
 </div>
 
@@ -399,6 +444,19 @@ const DEFAULT_SETTINGS = {
   expandedFirst: true,    // expanded panes are placed first
   lossRightAxis: true,    // "*loss*" metrics on a right y-axis when mixed with other metrics
 };
+// Leaderboard settings: which runs, which epoch of each run (criterion), which columns
+function newBoard() {
+  return {
+    scope: "filtered",            // "filtered" (runs matching the sidebar filter) | "selected"
+    criterion: "min:val_loss",    // "last" | "min:<metric>" | "max:<metric>"
+    custom: [],                   // user-defined criteria (same format)
+    columns: [],                  // metric columns ([] = defaults)
+    sort: null,                   // { key, dir }; null = by the criterion
+    widths: {},                   // column key -> px
+    highlightBest: true,          // mark the best value of each metric column
+    hideEmpty: false,             // hide runs without a value for the criterion
+  };
+}
 function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
 const DASHES = [[], [7, 4], [2, 3], [10, 4, 2, 4]];
 const STORE_KEY = "deeprock-monitor-v1";
@@ -415,6 +473,8 @@ const state = {
   currentView: null,      // name of the saved view last loaded/saved
   settings: { ...DEFAULT_SETTINGS },
   settingsSaved: false,   // true once settings were stored in this browser
+  screen: "charts",       // "charts" | "board"
+  board: newBoard(),
   xMode: "epoch",
   refresh: 15,
   theme: "auto",
@@ -427,7 +487,8 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved) {
-      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView"]) if (k in saved) state[k] = saved[k];
+      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView", "screen"]) if (k in saved) state[k] = saved[k];
+      if (saved.board) state.board = { ...newBoard(), ...saved.board };
       if (saved.settings) { state.settings = { ...DEFAULT_SETTINGS, ...saved.settings }; state.settingsSaved = true; }
       paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
     }
@@ -442,8 +503,8 @@ function newPane() {
 
 function save() {
   try {
-    const { selected, slots, panes, xMode, refresh, theme, hover, currentView, settings } = state;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView, settings }));
+    const { selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board }));
   } catch (e) { /* ignore */ }
 }
 
@@ -554,14 +615,15 @@ async function refreshAll() {
     const before = state.selected.length;
     state.selected = state.selected.filter(id => known.has(id));
     for (const id of Object.keys(state.slots)) if (!state.selected.includes(id)) delete state.slots[id];
-    if (state.selected.length) {
-      const qs = state.selected.map(id => "run=" + encodeURIComponent(id)).join("&");
+    const wanted = [...new Set([...state.selected, ...(state.screen === "board" ? boardRunIds() : [])])];
+    for (let i = 0; i < wanted.length; i += 40) {          // batches keep URLs short
+      const qs = wanted.slice(i, i + 40).map(id => "run=" + encodeURIComponent(id)).join("&");
       const metrics = await api("api/metrics?" + qs);
       for (const [id, d] of Object.entries(metrics.runs)) state.data[id] = d;
     }
     state.lastUpdate = Date.now();
     if (before !== state.selected.length) save();
-    renderSidebar(); renderPanes(); renderUpdated();
+    renderSidebar(); renderPanes(); renderBoard(); renderUpdated();
   } catch (e) {
     renderUpdated(e.message);
   } finally {
@@ -657,17 +719,30 @@ function pathName(name) {
 
 // Run filter: a case-insensitive regular expression (setting), falling back to
 // plain text when the pattern is not a valid regex (the input is then flagged).
+// Run filter, case-insensitive, matched anywhere in the run path. A run is
+// shown when the text matches as a wildcard pattern (* = any text, ? = one
+// character, e.g. "sfm*pretrain*") OR, with the regex setting on, as a regular
+// expression (e.g. "rsc|erm_default", "lr0[1-3]"). Without wildcards and with
+// the regex setting off, it is plain text.
+function globToRegExp(text) {
+  const escaped = text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped.replace(/\*/g, ".*").replace(/\?/g, "."), "i");
+}
 function runMatcher() {
   const text = state.filter.trim();
   const input = $("#filter");
   input.classList.remove("invalid"); input.title = "";
   if (!text) return () => true;
+  const tests = [globToRegExp(text)];                       // wildcards (plain text if none)
   if (state.settings.regexFilter) {
-    try { const re = new RegExp(text, "i"); return id => re.test(id); }
-    catch (e) { input.classList.add("invalid"); input.title = `Not a valid regular expression (${e.message}); matching as plain text`; }
+    try { tests.push(new RegExp(text, "i")); }
+    catch (e) {
+      if (!/[*?]/.test(text)) {                              // flag only when it's not a wildcard pattern either
+        input.classList.add("invalid"); input.title = `Not a valid regular expression (${e.message}); matching as plain text`;
+      }
+    }
   }
-  const lower = text.toLowerCase();
-  return id => id.toLowerCase().includes(lower);
+  return id => tests.some(re => re.test(id));
 }
 
 function renderUpdated(error) {
@@ -1421,6 +1496,8 @@ function captureView() {
     panes: state.panes.map(({ id, ...pane }) => ({ ...pane })),
     x: state.xMode,
     hover: state.hover,
+    screen: state.screen,
+    board: JSON.parse(JSON.stringify(state.board)),
   };
 }
 
@@ -1515,6 +1592,9 @@ async function applyView(name) {
   if (!state.panes.length) state.panes = [newPane()];
   if (["epoch", "step"].includes(view.x)) state.xMode = view.x;
   if (["tooltip", "below", "off"].includes(view.hover)) state.hover = view.hover;
+  if (view.board) state.board = { ...newBoard(), ...view.board };
+  if (["charts", "board"].includes(view.screen)) state.screen = view.screen;
+  applyScreen();
   state.currentView = name;
   save(); syncToolbar(); renderViews();
   await refreshAll();
@@ -1523,6 +1603,271 @@ async function applyView(name) {
   if (missingRoots.length) problems.push(`folder(s) not found: ${missingRoots.join(", ")}`);
   if (missingRuns.length) problems.push(`${missingRuns.length} run(s) not found`);
   viewMessage(problems.length ? `Loaded "${name}" — ${problems.join("; ")}` : `Loaded view "${name}"`, problems.length > 0);
+}
+
+// ----------------------------------------------------------------------
+// Leaderboard
+// ----------------------------------------------------------------------
+const BUILTIN_CRITERIA = ["min:val_loss", "last", "min:train_loss"];
+
+function applyScreen() {
+  document.body.dataset.screen = state.screen;
+  document.querySelectorAll(".tabs [data-screen]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.screen === state.screen)));
+}
+
+function boardRunIds() {
+  if (state.board.scope === "selected") return [...state.selected];
+  const matches = runMatcher();
+  return state.runs.filter(r => matches(r.id)).map(r => r.id);
+}
+
+let boardFetchTimer = null;
+function fetchMissingBoardData() {
+  clearTimeout(boardFetchTimer);
+  if (!boardRunIds().some(id => !state.data[id])) return;
+  boardFetchTimer = setTimeout(refreshAll, 350);
+}
+
+function lowerIsBetter(metric) { return /loss|mse|mae|error|rmse/i.test(metric); }
+
+function parseCriterion(c) {
+  if (c === "last") return { kind: "last" };
+  const [kind, ...rest] = String(c).split(":");
+  return { kind: kind === "max" ? "max" : "min", metric: rest.join(":") };
+}
+function criterionLabel(c) {
+  const p = parseCriterion(c);
+  return p.kind === "last" ? "last epoch" : `${p.kind} ${p.metric}`;
+}
+
+// metrics.csv -> one row per epoch: each metric's value at its last step in
+// that epoch (fills the partial rows Lightning writes)
+function epochRows(data) {
+  const rows = new Map();
+  for (const [metric, points] of Object.entries(data?.series || {})) {
+    for (const [e, st, v] of points) {
+      if (e == null) continue;
+      if (!rows.has(e)) rows.set(e, { e, s: st, vals: {}, steps: {} });
+      const row = rows.get(e);
+      if (row.steps[metric] == null || (st ?? -1) >= row.steps[metric]) { row.vals[metric] = v; row.steps[metric] = st ?? -1; }
+      if (st != null && (row.s == null || st > row.s)) row.s = st;
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.e - b.e);
+}
+
+function pickRow(rows, criterion) {
+  const c = parseCriterion(criterion);
+  if (!rows.length) return null;
+  if (c.kind === "last") return rows[rows.length - 1];
+  let best = null;
+  for (const r of rows) {
+    const v = r.vals[c.metric];
+    if (v == null || !isFinite(v)) continue;
+    if (!best || (c.kind === "min" ? v < best.vals[c.metric] : v > best.vals[c.metric])) best = r;
+  }
+  return best;
+}
+
+function boardMetrics(ids) {
+  const names = new Set();
+  for (const id of ids) for (const m of Object.keys(state.data[id]?.series || {})) names.add(m);
+  return [...names].sort((a, b) => {
+    const order = m => (m.startsWith("train") ? 0 : m.startsWith("val") ? 1 : m.startsWith("test") ? 2 : 3);
+    return order(a) - order(b) || a.localeCompare(b);
+  });
+}
+
+function boardColumns(available) {
+  const b = state.board;
+  let cols = b.columns.filter(m => available.includes(m));
+  if (!b.columns.length) cols = ["val_loss", "train_loss", ...available.filter(m => m.startsWith("test_")).slice(0, 4)].filter(m => available.includes(m));
+  const crit = parseCriterion(b.criterion);
+  if (crit.metric && !cols.includes(crit.metric) && available.includes(crit.metric)) cols = [crit.metric, ...cols];
+  return cols;
+}
+
+function renderBoard() {
+  const root = $("#board");
+  if (!root || state.screen !== "board") return;
+  const b = state.board;
+  const ids = boardRunIds();
+  const available = boardMetrics(ids);
+  const metricCols = boardColumns(available);
+  const crit = parseCriterion(b.criterion);
+
+  // ---- rows
+  const parts = ids.map(id => id.split("/"));
+  let common = 0;
+  if (parts.length > 1) while (parts.every(p => p.length > common + 1 && p[common] === parts[0][common])) common++;
+  let rows = ids.map(id => {
+    const data = state.data[id];
+    const chosen = data ? pickRow(epochRows(data), b.criterion) : null;
+    return { id, label: id.split("/").slice(common).join("/") || id, loaded: !!data, chosen,
+      vals: Object.fromEntries(metricCols.map(m => [m, chosen?.vals[m]])) };
+  });
+  const hidden = b.hideEmpty ? rows.filter(r => r.loaded && !r.chosen).length : 0;
+  if (b.hideEmpty) rows = rows.filter(r => !r.loaded || r.chosen);
+  // best value per metric column: lowest for loss/error-like metrics, highest otherwise
+  const best = {};
+  if (b.highlightBest) for (const m of metricCols) {
+    const vals = rows.map(r => r.vals[m]).filter(v => v != null && isFinite(v));
+    if (vals.length > 1) best[m] = lowerIsBetter(m) ? Math.min(...vals) : Math.max(...vals);
+  }
+
+  // ---- columns & sort
+  const columns = [
+    { key: "#rank", label: "#", fixed: true, width: 44 },
+    { key: "#run", label: "run", width: 340, get: r => r.label, text: true },
+    { key: "#epoch", label: "epoch", width: 70, get: r => r.chosen?.e },
+    { key: "#step", label: "step", width: 80, get: r => r.chosen?.s },
+    ...metricCols.map(m => ({ key: m, label: m, metric: m, width: 130, get: r => r.vals[m], crit: m === crit.metric })),
+  ];
+  let sort = b.sort && columns.some(c => c.key === b.sort.key && !c.fixed) ? b.sort
+    : crit.metric ? { key: crit.metric, dir: crit.kind === "max" ? -1 : 1 } : { key: "#run", dir: 1 };
+  // the sort column may not exist yet (data still loading, metric absent): by run name
+  if (!columns.some(c => c.key === sort.key && !c.fixed)) sort = { key: "#run", dir: 1 };
+  const sortCol = columns.find(c => c.key === sort.key);
+  rows.sort((r1, r2) => {
+    const a = sortCol.get(r1), c = sortCol.get(r2);
+    if (sortCol.text) return sort.dir * String(a).localeCompare(String(c));
+    const na = a == null || !isFinite(a), nc = c == null || !isFinite(c);
+    if (na !== nc) return na ? 1 : -1;             // empty last
+    if (!na && a !== c) return sort.dir * (a - c);
+    return r1.label.localeCompare(r2.label);
+  });
+
+  // ---- controls
+  const scope = el("div", { class: "seg", role: "group", "aria-label": "Runs in the leaderboard" },
+    ...[["filtered", `Filtered runs (${state.runs.filter(r => runMatcher()(r.id)).length})`], ["selected", `Selected runs (${state.selected.length})`]].map(([v, text]) =>
+      el("button", { "aria-pressed": String(b.scope === v), title: v === "filtered" ? "All runs matching the sidebar filter" : "The runs selected in the sidebar",
+        onclick: () => { b.scope = v; save(); renderBoard(); fetchMissingBoardData(); }, text })));
+
+  const critSelect = el("select", { class: "select", "aria-label": "Row picked for each run",
+    onchange: e => {
+      if (e.target.value === "__custom") { customForm.hidden = false; e.target.value = b.criterion; return; }
+      b.criterion = e.target.value; b.sort = null; save(); renderBoard();
+    } });
+  const allCriteria = [...BUILTIN_CRITERIA, ...b.custom.filter(c => !BUILTIN_CRITERIA.includes(c))];
+  if (!allCriteria.includes(b.criterion)) allCriteria.push(b.criterion);
+  for (const c of allCriteria) critSelect.append(el("option", { value: c, text: criterionLabel(c) }));
+  critSelect.append(el("option", { value: "__custom", text: "+ Custom criterion…" }));
+  critSelect.value = b.criterion;
+  const isCustom = b.custom.includes(b.criterion) && !BUILTIN_CRITERIA.includes(b.criterion);
+  const removeCrit = isCustom ? el("button", { class: "btn ghost icon", type: "button", title: "Remove this custom criterion", "aria-label": "Remove this custom criterion",
+    onclick: () => { b.custom = b.custom.filter(c => c !== b.criterion); b.criterion = "min:val_loss"; b.sort = null; save(); renderBoard(); } }, xIcon()) : null;
+
+  const kindSel = el("select", { class: "select", "aria-label": "Minimum or maximum" },
+    el("option", { value: "min", text: "min" }), el("option", { value: "max", text: "max" }));
+  const metricSel = el("select", { class: "select", "aria-label": "Metric" }, ...available.map(m => el("option", { value: m, text: m })));
+  const customForm = el("form", { class: "board-custom", hidden: true, onsubmit: e => {
+      e.preventDefault();
+      if (!metricSel.value) return;
+      const c = `${kindSel.value}:${metricSel.value}`;
+      if (!b.custom.includes(c) && !BUILTIN_CRITERIA.includes(c)) b.custom.push(c);
+      b.criterion = c; b.sort = null; save(); renderBoard();
+    } },
+    el("span", { text: "Row with the" }), kindSel, el("span", { text: "of" }), metricSel,
+    el("button", { class: "btn", type: "submit", text: "Add" }),
+    el("button", { class: "btn ghost", type: "button", text: "Cancel", onclick: () => { customForm.hidden = true; } }));
+
+  const chips = el("div", { class: "chips" });
+  metricCols.forEach(m => chips.append(el("span", { class: "chip", title: m }, el("span", { text: m }),
+    el("button", { title: `Remove column ${m}`, "aria-label": `Remove column ${m}`, onclick: () => {
+      b.columns = (b.columns.length ? b.columns : metricCols).filter(x => x !== m); if (!b.columns.length) b.columns = ["__none__"];
+      save(); renderBoard(); } }, xIcon()))));
+  const addCol = el("select", { class: "select add-metric", "aria-label": "Add column",
+    onchange: e => { if (!e.target.value) return; b.columns = [...(b.columns.length ? b.columns.filter(x => x !== "__none__") : metricCols), e.target.value]; save(); renderBoard(); } });
+  const remaining = available.filter(m => !metricCols.includes(m));
+  addCol.append(el("option", { value: "", text: remaining.length ? "+ Add column" : (available.length ? "All metrics shown" : "No metrics loaded yet") }));
+  for (const m of remaining) addCol.append(el("option", { value: m, text: m }));
+  chips.append(addCol);
+
+  const csvBtn = el("button", { class: "btn", type: "button", title: "Download the leaderboard as CSV", onclick: () => downloadBoardCsv(columns, rows) }, el("span", { text: "Download CSV" }));
+  const loading = rows.filter(r => !r.loaded).length;
+  const missing = rows.filter(r => r.loaded && !r.chosen).length;
+
+  // ---- table
+  const colgroup = el("colgroup", {}, ...columns.map(c => {
+    const col = el("col", {}); col.style.width = `${b.widths[c.key] || c.width}px`; return col; }));
+  const head = el("tr", {}, ...columns.map((c, ci) => {
+    const active = c.key === sort.key;
+    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}`,
+      title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort, drag the edge to resize`,
+      "aria-sort": active ? (sort.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
+      el("span", { class: "th-label", text: c.label + (active ? (sort.dir === 1 ? " ▲" : " ▼") : "") }));
+    if (!c.fixed) {
+      th.addEventListener("click", e => { if (e.target.classList.contains("col-resize")) return;
+        b.sort = { key: c.key, dir: active ? -sort.dir : (c.text ? 1 : (c.key === crit.metric && crit.kind === "max" ? -1 : 1)) }; save(); renderBoard(); });
+      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } });
+    }
+    const handle = el("span", { class: "col-resize", title: "Drag to resize (double-click to reset)" });
+    attachColumnResize(handle, colgroup.children[ci], c);
+    th.append(handle);
+    return th;
+  }));
+  const body = rows.map((r, i) => {
+    const sel = state.selected.includes(r.id);
+    const runCell = el("td", { class: "run-cell", title: r.id },
+      sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: r.label }));
+    return el("tr", { class: r.chosen ? "" : "empty" },
+      el("td", { class: "rank", text: r.chosen ? String(i + 1) : "–" }), runCell,
+      el("td", { text: r.loaded ? (r.chosen?.e ?? "–") : "…" }), el("td", { text: r.loaded ? (r.chosen?.s ?? "–") : "…" }),
+      ...metricCols.map(m => el("td", { class: `${m === crit.metric ? "crit" : ""}${best[m] != null && r.vals[m] === best[m] ? " best" : ""}`,
+        title: best[m] != null && r.vals[m] === best[m] ? `best ${m} (${lowerIsBetter(m) ? "lowest" : "highest"})` : null,
+        text: r.loaded ? fmtValue(r.vals[m]) : "…" })));
+  });
+
+  root.replaceChildren(
+    el("div", { class: "board-card" },
+      el("div", { class: "board-head" },
+        el("div", {}, el("h2", { text: "Leaderboard" }),
+          el("div", { class: "sub", text: `${rows.length} run${rows.length === 1 ? "" : "s"} · one row per run: the epoch with the ${criterionLabel(b.criterion)}`
+            + (loading ? ` · loading ${loading}…` : "") + (missing ? ` · ${missing} without ${crit.metric || "data"}` : "")
+            + (hidden ? ` · ${hidden} hidden (no ${crit.metric || "data"})` : "") })),
+        csvBtn),
+      el("div", { class: "board-controls" },
+        el("label", { class: "ctl" }, el("span", { text: "Runs" }), scope),
+        el("label", { class: "ctl" }, el("span", { text: "Row per run" }), critSelect, removeCrit),
+        el("label", { class: "table-opt", title: "Bold the best value of each metric column (lowest for loss/error metrics, highest otherwise)" },
+          el("input", { type: "checkbox", ...(b.highlightBest ? { checked: true } : {}), onchange: e => { b.highlightBest = e.target.checked; save(); renderBoard(); } }),
+          el("span", { text: "Highlight best" })),
+        el("label", { class: "table-opt", title: "Hide runs that never logged the criterion metric" },
+          el("input", { type: "checkbox", ...(b.hideEmpty ? { checked: true } : {}), onchange: e => { b.hideEmpty = e.target.checked; save(); renderBoard(); } }),
+          el("span", { text: "Hide runs without the criterion metric" }))),
+      customForm,
+      el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Columns" }), chips),
+      rows.length ? el("div", { class: "board-table-wrap" }, el("table", { class: "board-table" }, colgroup, el("thead", {}, head), el("tbody", {}, ...body)))
+        : el("div", { class: "placeholder-inline", text: b.scope === "selected" ? "No runs selected in the sidebar." : "No run matches the sidebar filter." })));
+}
+
+function attachColumnResize(handle, col, column) {
+  let startX = 0, startW = 0;
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation(); handle.setPointerCapture(e.pointerId);
+    startX = e.clientX; startW = col.getBoundingClientRect().width || parseFloat(col.style.width) || column.width;
+    document.body.classList.add("col-resizing");
+  });
+  handle.addEventListener("pointermove", e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    const w = Math.max(48, Math.round(startW + e.clientX - startX));
+    col.style.width = `${w}px`; state.board.widths[column.key] = w;
+  });
+  const end = e => { if (handle.hasPointerCapture(e.pointerId)) { handle.releasePointerCapture(e.pointerId); document.body.classList.remove("col-resizing"); save(); } };
+  handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
+  handle.addEventListener("click", e => e.stopPropagation());
+  handle.addEventListener("dblclick", e => { e.stopPropagation(); delete state.board.widths[column.key]; col.style.width = `${column.width}px`; save(); });
+}
+
+function downloadBoardCsv(columns, rows) {
+  const esc = v => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const cols = columns.filter(c => c.key !== "#rank");
+  const lines = [["rank", "run_id", ...cols.slice(1).map(c => c.label)].map(esc).join(",")];
+  rows.forEach((r, i) => lines.push([r.chosen ? i + 1 : "", r.id, ...cols.slice(1).map(c => c.get(r))].map(esc).join(",")));
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `leaderboard_${state.board.criterion.replace(/[^a-z0-9_-]+/gi, "_")}.csv` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 // ----------------------------------------------------------------------
@@ -1662,7 +2007,15 @@ function init() {
     state.theme = { auto: "light", light: "dark", dark: "auto" }[state.theme] || "auto";
     save(); applyTheme(); renderSidebar(); renderPanes();
   });
-  $("#filter").addEventListener("input", e => { state.filter = e.target.value; renderSidebar(); });
+  $("#filter").addEventListener("input", e => {
+    state.filter = e.target.value; renderSidebar();
+    if (state.screen === "board") { renderBoard(); fetchMissingBoardData(); }
+  });
+  document.querySelectorAll(".tabs [data-screen]").forEach(tab => tab.addEventListener("click", () => {
+    state.screen = tab.dataset.screen; save(); applyScreen();
+    if (state.screen === "board") { renderBoard(); fetchMissingBoardData(); } else renderPanes();
+  }));
+  applyScreen();
   $("#clear-sel").addEventListener("click", () => { state.selected = []; state.slots = {}; save(); renderSidebar(); renderPanes(); });
   $("#add-root-form").addEventListener("submit", async e => {
     e.preventDefault();

@@ -416,9 +416,12 @@ ssh -L 8050:localhost:8050 <node>
 - **Runs:** pick up to 16 runs in the sidebar. Runs 1–8 each get their own
   hue; runs 9–16 get darker shades of the same hues. Each run keeps its color
   while selected. The sidebar also shows each run's status (training /
-  trained / evaluated) and when its metrics were last updated. The filter is a
-  case-insensitive regular expression (e.g. `rsc|erm_default`,
-  `sweep_lr0[1-3]`); an invalid pattern is flagged and matched as plain text.
+  trained / evaluated) and when its metrics were last updated. The filter is
+  case-insensitive and matches anywhere in the run path. It accepts wildcards
+  (`*` any text, `?` one character, e.g. `sfm*pretrain*`) and regular
+  expressions (e.g. `rsc|erm_default`, `lr0[1-3]`): a run is shown when
+  either form matches. A pattern that is neither is flagged and matched as
+  plain text.
   More log folders can be added from the page.
 - **Panes:** each pane plots one or more metrics for every selected run (color
   = run, dash = metric). Use **New pane** to watch other metrics of the same
@@ -443,6 +446,24 @@ ssh -L 8050:localhost:8050 <node>
   another pane; it is placed before or after it, as shown by the marker. With
   the keyboard, focus the grip and press Alt + arrow keys. Expanding or
   collapsing a pane scrolls it into view and focuses it.
+- **Leaderboard** (tab next to *Charts*): one row per run, one column per
+  metric.
+  - **Rows:** all runs matching the sidebar filter, or only the selected
+    runs. Each run's `metrics.csv` is merged into one row per epoch, keeping
+    each metric's last value in that epoch.
+  - **Picking the epoch:** a criterion picks one epoch per run: **min
+    val_loss** (default), **last epoch**, **min train_loss**, or a custom
+    **min/max of any metric** (*+ Custom criterion…*; custom ones are kept
+    and can be removed).
+  - **Columns:** choose the metric columns; the criterion's metric is always
+    shown and tinted. Click a header to sort (empty values last), and drag a
+    header's right edge to resize (double-click resets).
+  - **Options:** **Highlight best** shows the best value of each column in
+    bold (lowest for loss/error metrics, highest otherwise). **Hide runs
+    without the criterion metric** and **Download CSV** are on the same
+    screen.
+  - **Views:** saved views include the leaderboard setup and which screen
+    was open.
 - **Right y-axis for losses:** in a pane that mixes `*loss*` metrics with
   other metrics, the losses use their own scale on the right. A caption over
   each axis names its metrics, and the pane subtitle says so.
