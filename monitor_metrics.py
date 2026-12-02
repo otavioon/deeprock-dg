@@ -163,8 +163,10 @@ class MetricsStore:
 
 
 class ViewsStore:
-    """Named views (log folders, runs, panes, ...) saved by the page, kept in a
-    JSON file so they are shared by every browser/PC that opens the monitor."""
+    """Named views (log folders, runs, panes, ...) and default display
+    settings saved by the page, kept in one JSON file ({"views": {...},
+    "settings": {...}}) so they are shared by every browser/PC that opens the
+    monitor."""
 
     MAX_NAME = 80
 
@@ -172,21 +174,42 @@ class ViewsStore:
         self.path = Path(path)
         self.lock = threading.Lock()
 
-    def _read(self) -> Dict[str, dict]:
+    def _read_all(self) -> dict:
         if not self.path.is_file():
             return {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        views = data.get("views", {}) if isinstance(data, dict) else {}
+        return data if isinstance(data, dict) else {}
+
+    def _read(self) -> Dict[str, dict]:
+        views = self._read_all().get("views", {})
         return views if isinstance(views, dict) else {}
 
-    def _write(self, views: Dict[str, dict]) -> None:
+    def _write_all(self, data: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps({"views": views}, indent=2, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
         os.replace(tmp, self.path)  # atomic: never a half-written file
+
+    def _write(self, views: Dict[str, dict]) -> None:
+        data = self._read_all()   # keep the settings
+        data["views"] = views
+        self._write_all(data)
+
+    def get_settings(self) -> dict:
+        with self.lock:
+            settings = self._read_all().get("settings", {})
+        return settings if isinstance(settings, dict) else {}
+
+    def save_settings(self, settings: dict) -> None:
+        if not isinstance(settings, dict):
+            raise ValueError("Settings must be an object")
+        with self.lock:
+            data = self._read_all()
+            data["settings"] = settings
+            self._write_all(data)
 
     def list(self) -> List[dict]:
         with self.lock:
@@ -245,6 +268,10 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                     views.save(body.get("name", ""), body.get("view"))
                 elif path.endswith("/api/delete_view"):
                     views.delete(str(body.get("name", "")))
+                elif path.endswith("/api/settings"):
+                    views.save_settings(body.get("settings"))
+                    self._json({"settings": views.get_settings()})
+                    return
                 else:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
@@ -269,6 +296,8 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                     url_path = "/api/metrics"
                 elif path.endswith("/api/views"):
                     url_path = "/api/views"
+                elif path.endswith("/api/settings"):
+                    url_path = "/api/settings"
                 elif path.endswith("/") or path.endswith("/index.html"):
                     url_path = "/"
                 else:
@@ -294,6 +323,8 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                 elif url_path == "/api/add_root":
                     root = store.add_root(Path(query.get("path", [""])[0]))
                     self._json({"root": store._display(root)})
+                elif url_path == "/api/settings":
+                    self._json({"settings": views.get_settings()})
                 elif url_path == "/api/views":
                     self._json({"file": str(views.path), "views": views.list()})
                 elif url_path == "/api/metrics":

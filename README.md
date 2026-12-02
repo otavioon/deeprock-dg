@@ -413,10 +413,13 @@ python monitor_metrics.py --log-dir logs logs_fewshot --port 8050
 ssh -L 8050:localhost:8050 <node>
 ```
 
-- **Runs:** pick up to 8 runs in the sidebar. Each run keeps its color while
-  selected. The sidebar also shows each run's status (training / trained /
-  evaluated) and when its metrics were last updated. More log folders can be
-  added from the page.
+- **Runs:** pick up to 16 runs in the sidebar. Runs 1–8 each get their own
+  hue; runs 9–16 get darker shades of the same hues. Each run keeps its color
+  while selected. The sidebar also shows each run's status (training /
+  trained / evaluated) and when its metrics were last updated. The filter is a
+  case-insensitive regular expression (e.g. `rsc|erm_default`,
+  `sweep_lr0[1-3]`); an invalid pattern is flagged and matched as plain text.
+  More log folders can be added from the page.
 - **Panes:** each pane plots one or more metrics for every selected run (color
   = run, dash = metric). Use **New pane** to watch other metrics of the same
   runs. Each pane can also switch to a log-scale y axis or a table view.
@@ -440,7 +443,18 @@ ssh -L 8050:localhost:8050 <node>
   another pane; it is placed before or after it, as shown by the marker. With
   the keyboard, focus the grip and press Alt + arrow keys. Expanding or
   collapsing a pane scrolls it into view and focuses it.
-- **Pane size:** the expand button makes a pane full width and taller. The grip
+- **Right y-axis for losses:** in a pane that mixes `*loss*` metrics with
+  other metrics, the losses use their own scale on the right. A caption over
+  each axis names its metrics, and the pane subtitle says so.
+- **Settings (⚙):** regex filter on/off, 8 or 16 selectable runs, expanded
+  panes first, and losses on a right axis. They're saved in the browser;
+  **Save as default** stores them on the server (in the views file) for every
+  browser, **Load defaults** applies them, and **Reset** restores the
+  built-in values. A browser with no saved settings starts from the server
+  defaults.
+- **Toolbar icons:** refresh now, shrink all panes, copy link, settings, theme.
+- **Pane size:** the expand button makes a pane full width and taller, and
+  moves it before the other panes (setting). The grip
   under each chart resizes its height (drag, or arrow keys; double-click
   resets it). Sizes are remembered.
 - **Refresh:** the **Refresh** button re-reads the `metrics.csv` files now,

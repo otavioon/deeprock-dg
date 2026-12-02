@@ -25,6 +25,9 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
     --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
     --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+    /* runs 9-16: darker steps of the same 8 hues */
+    --s9: #1757ac; --s10: #b84a12; --s11: #00795f; --s12: #a86f00;
+    --s13: #c2477c; --s14: #00731a; --s15: #5236c4; --s16: #b3282a;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
@@ -39,6 +42,8 @@
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
       --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
       --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+      --s9: #1f6fd1; --s10: #c4511a; --s11: #00876d; --s12: #a87304;
+      --s13: #bf3a73; --s14: #08881c; --s15: #7462d9; --s16: #c94748;
     }
   }
   :root[data-theme="dark"] {
@@ -53,6 +58,8 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+      --s9: #1f6fd1; --s10: #c4511a; --s11: #00876d; --s12: #a87304;
+      --s13: #bf3a73; --s14: #08881c; --s15: #7462d9; --s16: #c94748;
   }
 
   * { box-sizing: border-box; }
@@ -109,7 +116,19 @@
   .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
   .btn.ghost:hover { background: var(--hover); color: var(--ink); }
   .btn.icon { width: 30px; height: 30px; padding: 0; justify-content: center; }
+  .btn.icon.done { color: var(--good-ink); background: var(--hover); }
   .msg { font-size: 12px; color: var(--ink-2); margin-top: 6px; min-height: 0; }
+  .input.invalid { border-color: #dc3c3d; box-shadow: 0 0 0 3px rgba(220, 60, 61, 0.15); }
+  .settings-wrap { position: relative; }
+  .settings-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; padding: 14px;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.16);
+  }
+  .settings-title { font-weight: 650; margin-bottom: 8px; }
+  .setting { display: flex; align-items: center; gap: 9px; padding: 6px 0; font-size: 13px; cursor: pointer; }
+  .setting input[type=checkbox] { accent-color: var(--accent); margin: 0; flex: none; }
+  .setting:has(select) { flex-direction: column; align-items: stretch; gap: 5px; cursor: default; }
+  .settings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
   .msg.error { color: #dc3c3d; }
 
   .runs-wrap { flex: 1; overflow: auto; padding: 4px 10px 16px; }
@@ -305,7 +324,7 @@
     <div class="side-section" style="padding-bottom:6px">
       <div class="side-title">Runs <span class="count" id="run-count"></span></div>
       <div class="row">
-        <input class="input" id="filter" placeholder="Filter runs…" aria-label="Filter runs">
+        <input class="input" id="filter" placeholder="Filter runs (regex)…" aria-label="Filter runs (regular expression)">
         <button class="btn ghost" id="clear-sel" title="Deselect all runs">Clear</button>
       </div>
     </div>
@@ -327,8 +346,8 @@
           <option value="60">1 min</option>
         </select>
       </label>
-      <button class="btn" id="refresh-now" title="Reload runs and metrics now">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Refresh
+      <button class="btn icon" id="refresh-now" title="Refresh now: re-read runs and metrics.csv files" aria-label="Refresh now">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
       </button>
       <span class="updated" id="updated"><span class="live off"></span><span>Not loaded</span></span>
       <div class="seg" role="group" aria-label="Hover values" id="hover-mode" title="Where hover values are shown">
@@ -337,7 +356,27 @@
         <button data-hover="off" aria-pressed="false" title="Crosshair and markers only">Off</button>
       </div>
       <span class="spacer"></span>
-      <button class="btn ghost" id="copy-link" title="Copy a link to this view (runs and panes)">Copy link</button>
+      <button class="btn ghost icon" id="shrink-all" title="Shrink all panes (not expanded, default height)" aria-label="Shrink all panes"></button>
+      <button class="btn ghost icon" id="copy-link" title="Copy a link to this view (runs and panes)" aria-label="Copy link to this view">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5"/></svg>
+      </button>
+      <div class="settings-wrap">
+        <button class="btn ghost icon" id="settings-btn" type="button" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="settings-menu" id="settings-menu" hidden role="dialog" aria-label="Settings">
+          <div class="settings-title">Settings</div>
+          <label class="setting"><input type="checkbox" data-setting="regexFilter"><span>Run filter uses regular expressions</span></label>
+          <label class="setting"><span>Runs that can be selected</span>
+            <select class="select" data-setting="maxRuns"><option value="8">8 (one color each)</option><option value="16">16 (runs 9-16 in darker shades)</option></select></label>
+          <label class="setting"><input type="checkbox" data-setting="expandedFirst"><span>Expanded panes first</span></label>
+          <label class="setting"><input type="checkbox" data-setting="lossRightAxis"><span>Loss metrics on a right y-axis (when mixed with other metrics)</span></label>
+          <div class="settings-actions">
+            <button class="btn" type="button" id="settings-save" title="Store these settings on the server, as the default for every browser">Save as default</button>
+            <button class="btn ghost" type="button" id="settings-load" title="Load the default settings stored on the server">Load defaults</button>
+            <button class="btn ghost" type="button" id="settings-reset" title="Back to the built-in settings">Reset</button>
+          </div>
+          <div class="msg" id="settings-msg"></div>
+        </div>
+      </div>
       <button class="btn ghost icon" id="theme" title="Theme: auto" aria-label="Theme: auto"></button>
       <button class="btn primary" id="add-pane">
         <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 1v10M1 6h10"/></svg>New pane
@@ -353,7 +392,14 @@
 // ======================================================================
 // State
 // ======================================================================
-const MAX_RUNS = 8;                      // validated categorical palette size
+// Display settings (⚙ menu): kept per browser, defaults can be saved on the server
+const DEFAULT_SETTINGS = {
+  regexFilter: true,      // the run filter is a (case-insensitive) regular expression
+  maxRuns: 16,            // 8 (one hue per run) or 16 (runs 9-16: darker shades of the same hues)
+  expandedFirst: true,    // expanded panes are placed first
+  lossRightAxis: true,    // "*loss*" metrics on a right y-axis when mixed with other metrics
+};
+function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
 const DASHES = [[], [7, 4], [2, 3], [10, 4, 2, 4]];
 const STORE_KEY = "deeprock-monitor-v1";
 
@@ -367,6 +413,8 @@ const state = {
   panes: [],              // [{id, metrics: [], log, table, wide, height}]
   hover: "tooltip",       // hover readout: "tooltip" | "below" | "off"
   currentView: null,      // name of the saved view last loaded/saved
+  settings: { ...DEFAULT_SETTINGS },
+  settingsSaved: false,   // true once settings were stored in this browser
   xMode: "epoch",
   refresh: 15,
   theme: "auto",
@@ -380,6 +428,7 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved) {
       for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView"]) if (k in saved) state[k] = saved[k];
+      if (saved.settings) { state.settings = { ...DEFAULT_SETTINGS, ...saved.settings }; state.settingsSaved = true; }
       paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
     }
   } catch (e) { /* storage unavailable */ }
@@ -393,8 +442,8 @@ function newPane() {
 
 function save() {
   try {
-    const { selected, slots, panes, xMode, refresh, theme, hover, currentView } = state;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView }));
+    const { selected, slots, panes, xMode, refresh, theme, hover, currentView, settings } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView, settings }));
   } catch (e) { /* ignore */ }
 }
 
@@ -537,7 +586,7 @@ function toggleRun(id) {
     state.selected.splice(i, 1);
     delete state.slots[id];
   } else {
-    if (state.selected.length >= MAX_RUNS) return;
+    if (state.selected.length >= maxRuns()) return;
     const used = new Set(Object.values(state.slots));
     let slot = 0; while (used.has(slot)) slot++;
     state.slots[id] = slot;           // color follows the run, never its rank
@@ -554,16 +603,16 @@ function renderSidebar() {
     ? state.roots.map(r => el("span", { class: "root-chip", title: r, text: r }))
     : [el("span", { class: "msg", text: "No folder yet" })]));
 
-  const filter = state.filter.toLowerCase();
   const list = $("#runs");
   const scroll = list.scrollTop;
-  const runs = state.runs.filter(r => !filter || r.id.toLowerCase().includes(filter));
-  $("#run-count").textContent = `${state.selected.length}/${MAX_RUNS} selected · ${state.runs.length} runs`;
+  const matches = runMatcher();
+  const runs = state.runs.filter(r => matches(r.id));
+  $("#run-count").textContent = `${state.selected.length}/${maxRuns()} selected · ${state.runs.length} runs`;
   if (!runs.length) {
     list.replaceChildren(el("div", { class: "empty-side", text: state.runs.length ? "No run matches the filter." : "No run with train/metrics.csv found in these folders." }));
     return;
   }
-  const full = state.selected.length >= MAX_RUNS;
+  const full = state.selected.length >= maxRuns();
   const nodes = [];
   let lastRoot = null;
   for (const run of runs) {
@@ -587,7 +636,7 @@ function renderSidebar() {
     const disabled = !sel && full;
     nodes.push(el("div", {
       class: `run${sel ? " selected" : ""}${disabled ? " disabled" : ""}`, role: "option", "aria-selected": String(sel),
-      tabindex: "0", title: disabled ? `At most ${MAX_RUNS} runs can be compared` : run.id,
+      tabindex: "0", title: disabled ? `At most ${maxRuns()} runs can be compared` : run.id,
       onclick: () => !disabled && toggleRun(run.id),
       onkeydown: e => { if ((e.key === " " || e.key === "Enter") && !disabled) { e.preventDefault(); toggleRun(run.id); } },
     }, key, el("div", {}, pathName(run.name), meta)));
@@ -604,6 +653,21 @@ function pathName(name) {
     if (i < all.length - 1) node.append(document.createElement("wbr"));
   });
   return node;
+}
+
+// Run filter: a case-insensitive regular expression (setting), falling back to
+// plain text when the pattern is not a valid regex (the input is then flagged).
+function runMatcher() {
+  const text = state.filter.trim();
+  const input = $("#filter");
+  input.classList.remove("invalid"); input.title = "";
+  if (!text) return () => true;
+  if (state.settings.regexFilter) {
+    try { const re = new RegExp(text, "i"); return id => re.test(id); }
+    catch (e) { input.classList.add("invalid"); input.title = `Not a valid regular expression (${e.message}); matching as plain text`; }
+  }
+  const lower = text.toLowerCase();
+  return id => id.toLowerCase().includes(lower);
 }
 
 function renderUpdated(error) {
@@ -673,7 +737,7 @@ function renderPanes() {
     welcome.replaceChildren(el("div", { class: "welcome" },
       el("h2", { text: state.runs.length ? "Select runs to monitor" : "No runs found yet" }),
       el("div", { text: state.runs.length
-        ? `Pick up to ${MAX_RUNS} runs in the sidebar. Each pane plots the metrics you add to it, for every selected run.`
+        ? `Pick up to ${maxRuns()} runs in the sidebar. Each pane plots the metrics you add to it, for every selected run.`
         : "Add a log folder in the sidebar (the folder that contains your experiments)." })));
   } else welcome.replaceChildren();
 
@@ -685,17 +749,27 @@ function renderPanes() {
     save();
   }
 
+  if (state.settings.expandedFirst) {
+    // stable: expanded panes first, each group keeps its order
+    const ordered = [...state.panes.filter(p => p.wide), ...state.panes.filter(p => !p.wide)];
+    if (ordered.some((p, i) => p !== state.panes[i])) { state.panes = ordered; save(); }
+  }
   const nodes = state.panes.map(pane => renderPane(pane, metrics));
   nodes.push(el("button", { class: "new-pane", onclick: addPane }, el("span", { text: "+ New pane" })));
   panesEl.replaceChildren(...nodes);
   for (const pane of state.panes) drawPane(pane);
 }
 
+function isLossMetric(metric) { return /loss/i.test(metric); }
+function usesRightAxis(metrics) {
+  return state.settings.lossRightAxis && metrics.some(isLossMetric) && metrics.some(m => !isLossMetric(m));
+}
+
 function renderPane(pane, metrics) {
   const series = paneSeries(pane);
   const title = pane.metrics.length ? pane.metrics.join(", ") : "Empty pane";
   const sub = pane.metrics.length
-    ? `${state.selected.length} run${state.selected.length === 1 ? "" : "s"} · x: ${state.xMode === "epoch" ? "epoch (step)" : "step"}${pane.log ? " · log scale" : ""}`
+    ? `${state.selected.length} run${state.selected.length === 1 ? "" : "s"} · x: ${state.xMode === "epoch" ? "epoch (step)" : "step"}${pane.log ? " · log scale" : ""}${usesRightAxis(pane.metrics) ? " · losses on the right axis" : ""}`
     : "Add a metric below";
 
   const chips = el("div", { class: "chips" });
@@ -1049,6 +1123,9 @@ function drawPane(pane) {
     container.parentElement.querySelector(".pane-title .sub").textContent += " (log scale needs positive values)";
   }
   const ty = v => (logScale ? Math.log10(v) : v);
+  // Loss metrics on a right y-axis when the pane mixes them with other metrics
+  const dual = usesRightAxis(pane.metrics) && drawable.some(s => isLossMetric(s.metric)) && drawable.some(s => !isLossMetric(s.metric));
+  for (const s of drawable) s.axis = dual && isLossMetric(s.metric) ? "right" : "left";
 
   const dpr = window.devicePixelRatio || 1;
   const W = container.clientWidth, H = container.clientHeight;
@@ -1059,36 +1136,44 @@ function drawPane(pane) {
   const colors = { surface: cssVar("--surface"), ink: cssVar("--ink"), ink2: cssVar("--ink-2"), grid: cssVar("--grid"), axis: cssVar("--axis") };
 
   // domains
-  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity, y2min = Infinity, y2max = -Infinity;
   for (const s of drawable) for (const p of s.xy) {
     xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x);
-    ymin = Math.min(ymin, ty(p.y)); ymax = Math.max(ymax, ty(p.y));
+    if (s.axis === "right") { y2min = Math.min(y2min, ty(p.y)); y2max = Math.max(y2max, ty(p.y)); }
+    else { ymin = Math.min(ymin, ty(p.y)); ymax = Math.max(ymax, ty(p.y)); }
   }
   const yt = niceTicks(ymin, ymax, 5);
+  const yt2 = dual ? niceTicks(y2min, y2max, 5) : null;
   if (xmin === xmax) { xmin -= 0.5; xmax += 0.5; }
 
   // y labels & margins
   ctx.font = `12px ${font}`;
   const yLabel = t => logScale ? fmtValue(Math.pow(10, t)) : fmtTick(t, yt.step);
   const yLabelW = Math.max(...yt.ticks.map(t => ctx.measureText(yLabel(t)).width));
+  const yLabel2 = t => logScale ? fmtValue(Math.pow(10, t)) : fmtTick(t, yt2.step);
+  const yLabel2W = dual ? Math.max(...yt2.ticks.map(t => ctx.measureText(yLabel2(t)).width)) : 0;
 
   // direct end labels: <= 4 series, only if they do not collide
   let endLabels = null;
   const maxLabelW = 150;
-  if (drawable.length >= 2 && drawable.length <= 4) {
+  if (!dual && drawable.length >= 2 && drawable.length <= 4) {
     const short = s => { let t = s.label; while (ctx.measureText(t).width > maxLabelW && t.length > 4) t = t.slice(0, -2); return t === s.label ? t : t.slice(0, -1) + "…"; };
     endLabels = drawable.map(s => ({ s, text: short(s), last: s.xy[s.xy.length - 1] }));
   }
-  const right = endLabels ? Math.min(maxLabelW, Math.max(...endLabels.map(l => ctx.measureText(l.text).width))) + 22 : 16;
-  const m = { top: 12, right, bottom: 40, left: Math.ceil(yLabelW) + 14 };
+  const right = dual ? Math.ceil(yLabel2W) + 16
+    : endLabels ? Math.min(maxLabelW, Math.max(...endLabels.map(l => ctx.measureText(l.text).width))) + 22 : 16;
+  const m = { top: dual ? 24 : 12, right, bottom: 40, left: Math.ceil(yLabelW) + 14 };
   const pw = Math.max(10, W - m.left - m.right), ph = Math.max(10, H - m.top - m.bottom);
   const X = x => m.left + ((x - xmin) / (xmax - xmin)) * pw;
   const Y = v => m.top + (1 - (ty(v) - yt.min) / (yt.max - yt.min)) * ph;
   const Yt = t => m.top + (1 - (t - yt.min) / (yt.max - yt.min)) * ph;
+  const Y2 = v => m.top + (1 - (ty(v) - yt2.min) / (yt2.max - yt2.min)) * ph;
+  const Yt2 = t => m.top + (1 - (t - yt2.min) / (yt2.max - yt2.min)) * ph;
+  const YS = s => (s.axis === "right" ? Y2 : Y);   // y scale of a series
 
   // check end-label collisions
   if (endLabels) {
-    const ys = endLabels.map(l => Y(l.last.y)).sort((a, b) => a - b);
+    const ys = endLabels.map(l => YS(l.s)(l.last.y)).sort((a, b) => a - b);
     for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < 15) { endLabels = null; break; }
   }
 
@@ -1130,6 +1215,27 @@ function drawPane(pane) {
       ctx.beginPath(); ctx.moveTo(m.left, y); ctx.lineTo(m.left + pw, y); ctx.stroke();
       ctx.fillStyle = colors.ink2; ctx.fillText(yLabel(t), m.left - 8, y);
     }
+    // right axis (losses): own ticks and labels, gridlines stay with the left axis
+    if (dual) {
+      const xr = Math.round(m.left + pw) + 0.5;
+      ctx.strokeStyle = colors.axis; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xr, m.top); ctx.lineTo(xr, m.top + ph); ctx.stroke();
+      ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = colors.ink2;
+      for (const t of yt2.ticks) {
+        const y = Math.round(Yt2(t)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(xr, y); ctx.lineTo(xr + 4, y); ctx.stroke();
+        ctx.fillText(yLabel2(t), xr + 7, y);
+      }
+      // axis captions: which metrics each axis shows
+      ctx.font = `11px ${font}`; ctx.textBaseline = "alphabetic";
+      const half = (W - 24) / 2;
+      const fit = (text, w) => { if (ctx.measureText(text).width <= w) return text; while (text.length > 3 && ctx.measureText(text + "…").width > w) text = text.slice(0, -1); return text + "…"; };
+      const leftNames = [...new Set(drawable.filter(s => s.axis !== "right").map(s => s.metric))].join(", ");
+      const rightNames = [...new Set(drawable.filter(s => s.axis === "right").map(s => s.metric))].join(", ");
+      ctx.textAlign = "left"; ctx.fillText(fit(`◂ ${leftNames}`, half), 2, 11);
+      ctx.textAlign = "right"; ctx.fillText(fit(`${rightNames} ▸`, half), W - 2, 11);
+      ctx.font = `12px ${font}`;
+    }
     // baseline
     ctx.strokeStyle = colors.axis; ctx.beginPath();
     ctx.moveTo(m.left, Math.round(m.top + ph) + 0.5); ctx.lineTo(m.left + pw, Math.round(m.top + ph) + 0.5); ctx.stroke();
@@ -1158,27 +1264,28 @@ function drawPane(pane) {
     for (const s of drawable) {
       ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.setLineDash(s.dash);
       ctx.beginPath();
-      s.xy.forEach((p, i) => (i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))));
+      const Ys = YS(s);
+      s.xy.forEach((p, i) => (i ? ctx.lineTo(X(p.x), Ys(p.y)) : ctx.moveTo(X(p.x), Ys(p.y))));
       ctx.stroke();
     }
     ctx.setLineDash([]);
     // end markers (and lone points) with a surface ring
     for (const s of drawable) {
       const last = s.xy[s.xy.length - 1];
-      dot(X(last.x), Y(last.y), s.color);
+      dot(X(last.x), YS(s)(last.y), s.color);
       if (s.xy.length === 1) continue;
     }
     // hover markers
     if (hoverX != null) for (const s of drawable) {
       const p = nearest(s.xy, hoverX);
-      if (p && Math.abs(p.x - hoverX) <= snapTolerance) dot(X(p.x), Y(p.y), s.color, 4.5);
+      if (p && Math.abs(p.x - hoverX) <= snapTolerance) dot(X(p.x), YS(s)(p.y), s.color, 4.5);
     }
     ctx.restore();
 
     // direct end labels
     if (endLabels) {
       ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = `12px ${font}`; ctx.fillStyle = colors.ink2;
-      for (const l of endLabels) ctx.fillText(l.text, X(l.last.x) + 10, Y(l.last.y));
+      for (const l of endLabels) ctx.fillText(l.text, X(l.last.x) + 10, YS(l.s)(l.last.y));
     }
   }
   function dot(x, y, color, r = 4) {
@@ -1397,7 +1504,7 @@ async function applyView(name) {
     catch (e) { missingRoots.push(root); }
   }
   state.selected = []; state.slots = {};
-  for (const id of (view.runs || []).slice(0, MAX_RUNS)) {
+  for (const id of (view.runs || []).slice(0, maxRuns())) {
     const used = new Set(Object.values(state.slots));
     const wanted = view.slots?.[id];
     let slot = Number.isInteger(wanted) && !used.has(wanted) ? wanted : 0;
@@ -1418,6 +1525,69 @@ async function applyView(name) {
   viewMessage(problems.length ? `Loaded "${name}" — ${problems.join("; ")}` : `Loaded view "${name}"`, problems.length > 0);
 }
 
+// ----------------------------------------------------------------------
+// Settings menu
+// ----------------------------------------------------------------------
+function settingsMessage(text, error = false) { const m = $("#settings-msg"); m.className = error ? "msg error" : "msg"; m.textContent = text; }
+function syncSettingsMenu() {
+  document.querySelectorAll("[data-setting]").forEach(input => {
+    const v = state.settings[input.dataset.setting];
+    if (input.type === "checkbox") input.checked = !!v; else input.value = String(v);
+  });
+}
+function applySettings(settings, message) {
+  state.settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  state.settingsSaved = true;
+  // fewer selectable runs: keep the first ones
+  if (state.selected.length > maxRuns()) {
+    for (const id of state.selected.slice(maxRuns())) delete state.slots[id];
+    state.selected = state.selected.slice(0, maxRuns());
+  }
+  for (const id of state.selected) if (state.slots[id] >= maxRuns()) {
+    const used = new Set(Object.values(state.slots)); let slot = 0; while (used.has(slot)) slot++; state.slots[id] = slot;
+  }
+  save(); syncSettingsMenu(); renderSidebar(); renderPanes();
+  if (message) settingsMessage(message);
+}
+async function loadServerSettings(explicit) {
+  try {
+    const server = (await api("api/settings")).settings || {};
+    if (!Object.keys(server).length) { if (explicit) settingsMessage("No defaults saved on the server yet."); return; }
+    applySettings(server, explicit ? "Loaded the default settings" : null);
+  } catch (e) { if (explicit) settingsMessage(`Could not load: ${e.message}`, true); }
+}
+function initSettingsMenu() {
+  const btn = $("#settings-btn"), menu = $("#settings-menu");
+  btn.replaceChildren(gearIcon());
+  const setOpen = open => { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { syncSettingsMenu(); settingsMessage(""); } };
+  btn.addEventListener("click", e => { e.stopPropagation(); setOpen(menu.hidden); });
+  document.addEventListener("click", e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) setOpen(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { setOpen(false); btn.focus(); } });
+  menu.querySelectorAll("[data-setting]").forEach(input => input.addEventListener("change", () => {
+    const key = input.dataset.setting;
+    applySettings({ ...state.settings, [key]: input.type === "checkbox" ? input.checked : Number(input.value) });
+  }));
+  $("#settings-save").addEventListener("click", async () => {
+    try { await apiPost("api/settings", { settings: state.settings }); settingsMessage("Saved as the default for every browser"); }
+    catch (e) { settingsMessage(`Could not save: ${e.message}`, true); }
+  });
+  $("#settings-load").addEventListener("click", () => loadServerSettings(true));
+  $("#settings-reset").addEventListener("click", () => applySettings(DEFAULT_SETTINGS, "Back to the built-in settings"));
+}
+function gearIcon() {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 16); svg.setAttribute("height", 16); svg.setAttribute("viewBox", "0 0 16 16");
+  const p = document.createElementNS(svgNS, "path");
+  p.setAttribute("d", "M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 1l1 2 2.2-.6.6 2.2 2 1-1 2 1 2-2 1-.6 2.2-2.2-.6-1 2-1-2-2.2.6-.6-2.2-2-1 1-2-1-2 2-1 .6-2.2L7 3z");
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1.3"); p.setAttribute("stroke-linejoin", "round");
+  svg.append(p);
+  return svg;
+}
+function shrinkAll() {
+  for (const p of state.panes) { p.wide = false; p.height = DEFAULT_HEIGHT; }
+  save(); renderPanes();
+}
+
 function syncToolbar() {
   document.querySelectorAll(".seg button[data-x]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.x === state.xMode)));
   document.querySelectorAll(".seg button[data-hover]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hover === state.hover)));
@@ -1430,7 +1600,7 @@ function loadFromUrl() {
   const runs = q.getAll("run");
   if (runs.length) {
     state.selected = []; state.slots = {};
-    runs.slice(0, MAX_RUNS).forEach((id, i) => { state.selected.push(id); state.slots[id] = i; });
+    runs.slice(0, maxRuns()).forEach((id, i) => { state.selected.push(id); state.slots[id] = i; });
   }
   const panes = q.getAll("pane");
   if (panes.length) state.panes = panes.map(p => ({ ...newPane(), metrics: p.split(",").filter(Boolean) }));
@@ -1466,6 +1636,10 @@ function init() {
   }));
   $("#refresh").addEventListener("change", e => { state.refresh = +e.target.value; save(); schedule(); });
   $("#refresh-now").addEventListener("click", refreshAll);
+  $("#shrink-all").addEventListener("click", shrinkAll);
+  $("#shrink-all").replaceChildren(expandIcon(true));
+  initSettingsMenu();
+  if (!state.settingsSaved) loadServerSettings(false);   // first visit in this browser: server defaults
   $("#view-select").addEventListener("change", e => { $("#view-delete").disabled = !e.target.value; if (e.target.value) applyView(e.target.value); });
   $("#view-save-form").addEventListener("submit", saveView);
   $("#view-delete").addEventListener("click", deleteView);
@@ -1474,14 +1648,14 @@ function init() {
     const url = viewUrl();
     try {
       await navigator.clipboard.writeText(url);
-      $("#copy-link").textContent = "Link copied";
+      $("#copy-link").classList.add("done"); $("#copy-link").title = "Link copied";
     } catch (e) {
       // clipboard blocked (e.g. not https / embedded browser): show the link to copy by hand
       const box = $("#link-box"), text = $("#link-text");
       box.hidden = false; text.value = url; text.focus(); text.select();
       viewMessage("Copy the link below (Ctrl+C).");
     }
-    setTimeout(() => { $("#copy-link").textContent = "Copy link"; }, 1600);
+    setTimeout(() => { $("#copy-link").classList.remove("done"); $("#copy-link").title = "Copy a link to this view (runs and panes)"; }, 1600);
   });
   $("#add-pane").addEventListener("click", addPane);
   $("#theme").addEventListener("click", () => {
