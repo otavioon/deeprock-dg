@@ -1,0 +1,170 @@
+#!/bin/bash
+#SBATCH --job-name=DeepRock_eval
+#SBATCH --gpus-per-node=1
+#SBATCH --time=48:00:00
+#SBATCH --partition=gpu_batch
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=24
+#SBATCH --output=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/eval_%j.out
+#SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/eval_%j.err
+
+# Generic Slurm job for eval_<backbone>.py. Usually submitted through
+# eval_deeplab_toptop.sh / eval_sfm_toptop.sh (which set --backbone and their
+# own #SBATCH headers). Must run from the repository root.
+
+cd "${SLURM_SUBMIT_DIR:-$(pwd)}" || exit 1
+
+BACKBONE=""
+SEED=""
+EXP=""
+EVAL="regular"
+HEAD=""
+LR="1e-4"
+VIT="b"
+ALGORITHM_CONFIG="erm_default"
+STAGES="train+evaluate"
+
+# Tasks per backbone (empty = script default, see task_images in eval_<backbone>.py)
+# DEEPLAB_TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
+DEEPLAB_TASKS=("facies:aicrowd_seamai")
+SFM_TASKS=()
+
+SIF=/tatu/unicamp_spfm/singularity/spfm.sif
+REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
+
+usage() {
+    cat <<USAGE
+Usage: $0 --backbone deeplab|sfm --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--vit b|l] [--algorithm_config <name>] [--stages <stages>]
+
+Options:
+  --backbone deeplab|sfm    Backbone / script (eval_<backbone>.py) (required)
+  --seed INT                Non-negative integer (required)
+  --exp  0|1|2|3            Experiment number (required)
+                    0: Pretrained   + FT
+                    1: Pretrained   + Freeze
+                    2: Random       + FT
+                    3: Random       + Freeze
+  --eval regular|fewshot    Evaluation type (default: regular)
+  --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
+                            sfm:     pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
+  --lr   FLOAT              Learning rate (default: 1e-4)
+  --vit  b|l                (sfm only) ViT size (default: b)
+  --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
+  --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
+  -h, --help                Show this help
+USAGE
+    exit "${1:-0}"
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --backbone) BACKBONE="$2"; shift 2 ;;
+        --seed) SEED="$2"; shift 2 ;;
+        --exp) EXP="$2"; shift 2 ;;
+        --eval) EVAL="$2"; shift 2 ;;
+        --head) HEAD="$2"; shift 2 ;;
+        --lr) LR="$2"; shift 2 ;;
+        --vit) VIT="$2"; shift 2 ;;
+        --algorithm_config|--algorithm-config) ALGORITHM_CONFIG="$2"; shift 2 ;;
+        --stages) STAGES="$2"; shift 2 ;;
+        -h|--help) usage 0 ;;
+        *) echo "Unknown option: $1"; usage 1 ;;
+    esac
+done
+
+if [[ -z "$BACKBONE" || -z "$SEED" || -z "$EXP" ]]; then
+    echo "Error: --backbone, --seed and --exp are required"
+    usage 1
+fi
+
+if ! [[ "$SEED" =~ ^[0-9]+$ ]]; then
+    echo "Error: --seed must be a non-negative integer"
+    exit 1
+fi
+
+EXP_NO=$EXP
+case "$EXP" in
+    0) EXP="" ;;
+    1) EXP="--freeze" ;;
+    2) EXP="--random" ;;
+    3) EXP="--random --freeze" ;;
+    *) echo "Error: --exp must be [0-3]"; exit 1 ;;
+esac
+
+case "$EVAL" in
+    regular|fewshot) ;;
+    *) echo "Error: --eval must be 'regular' or 'fewshot'"; exit 1 ;;
+esac
+
+case "$STAGES" in
+    train|evaluate|train+evaluate) ;;
+    *) echo "Error: --stages must be train, evaluate or train+evaluate"; exit 1 ;;
+esac
+
+EXTRA_ARGS=""
+case "$BACKBONE" in
+    deeplab)
+        SCRIPT="eval_deeplab.py"
+        HEAD="${HEAD:-aspp}"
+        VALID_HEADS="aspp linear mlp mlp-regression linear-regression"
+        TASKS=("${DEEPLAB_TASKS[@]}")
+        NAME="dlv3"
+        ;;
+    sfm)
+        SCRIPT="eval_sfm.py"
+        HEAD="${HEAD:-linear-regression}"
+        VALID_HEADS="pup linear mlp mlp-regression linear-regression"
+        TASKS=("${SFM_TASKS[@]}")
+        case "$VIT" in
+            b|l) ;;
+            *) echo "Error: --vit must be 'b' or 'l'"; exit 1 ;;
+        esac
+        EXTRA_ARGS="--vit $VIT"
+        NAME="sfm-$VIT"
+        ;;
+    *)
+        echo "Error: --backbone must be 'deeplab' or 'sfm'"
+        exit 1
+        ;;
+esac
+
+if ! [[ " $VALID_HEADS " == *" $HEAD "* ]]; then
+    echo "Error: --head for $BACKBONE must be one of: $VALID_HEADS"
+    exit 1
+fi
+
+# Validate algorithm config (top-level keys of algorithm_configs.yaml)
+if ! grep -qE "^${ALGORITHM_CONFIG}:" algorithm_configs.yaml; then
+    echo "Error: --algorithm_config '${ALGORITHM_CONFIG}' not found in algorithm_configs.yaml"
+    exit 1
+fi
+
+TASKS_ARG=""
+if [[ ${#TASKS[@]} -gt 0 ]]; then
+    TASKS_ARG="--tasks ${TASKS[*]}"
+fi
+
+echo "BACKBONE=$BACKBONE"
+echo "SEED=$SEED"
+echo "EXP=$EXP"
+echo "EXP_NO=$EXP_NO"
+echo "EVAL=$EVAL"
+echo "HEAD=$HEAD"
+echo "LR=$LR"
+echo "ALGORITHM_CONFIG=$ALGORITHM_CONFIG"
+echo "STAGES=$STAGES"
+echo "SCRIPT=$SCRIPT $EXTRA_ARGS"
+
+CMD="singularity exec --nv -B /tatu/unicamp_spfm -B /tatu/tgml/output_FM --env PYTHONPATH=$REPO $SIF python -u $SCRIPT --eval $EVAL $EXTRA_ARGS $EXP --seed $SEED --prediction-head $HEAD --lr $LR --algorithm_config $ALGORITHM_CONFIG $TASKS_ARG --stages $STAGES"
+
+echo "Running command: $CMD"
+
+JOB_NAME="DeepRock_${NAME}_${EVAL}_${HEAD}_${EXP_NO}_${SEED}_${LR}_${ALGORITHM_CONFIG}"
+echo "${JOB_NAME}"
+
+if [[ -n "$SLURM_JOB_ID" ]]; then
+    scontrol update JobId="$SLURM_JOB_ID" JobName="${JOB_NAME}"
+    echo "New job_name is ${JOB_NAME}"
+fi
+eval "$CMD"

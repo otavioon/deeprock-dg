@@ -25,8 +25,18 @@ def _qualname(obj: Any) -> str:
 
 def to_serializable(value: Any) -> Any:
     """Convert a value into something `yaml.safe_dump` can write."""
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
+    if value is None:
+        return None
+    # Cast subclasses (e.g. torch.__version__ is a TorchVersion(str), enums,
+    # numpy bools) to plain builtins: yaml.safe_dump rejects subclasses.
+    if isinstance(value, bool) or type(value).__name__ == "bool_":
+        return bool(value)
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    if isinstance(value, str):
+        return str(value)
     if isinstance(value, PurePath):
         return str(value)
     if isinstance(value, dict):

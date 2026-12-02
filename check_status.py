@@ -61,11 +61,29 @@ parser.add_argument(
     default=None
 )
 
+parser.add_argument(
+    "--columns",
+    "-c",
+    type=str,
+    required=False,
+    nargs="+",
+    default=None,
+    help="Columns to show, in this order (default: all)",
+)
+
+parser.add_argument(
+    "--table-only",
+    "-t",
+    action="store_true",
+    help="Print only the table (no args header, reversed header or row count)",
+)
+
 args = parser.parse_args()
-print("-" * 80)
-print(f"Received args {vars(args)}")
-print("-" * 80)
-print()
+if not args.table_only:
+    print("-" * 80)
+    print(f"Received args {vars(args)}")
+    print("-" * 80)
+    print()
 
 if args.sort_asc is not None:
     if args.sort is None:
@@ -182,6 +200,7 @@ for current_log_dir in args.log_dir:
                                 eval_last_updated = _eval_last_updated
                             elif max_eval_timestamp < _eval_last_updated_timestamp:
                                 max_eval_timestamp = _eval_last_updated_timestamp
+                                eval_last_updated = _eval_last_updated
 
                 if max_eval_timestamp is not None:
                     eval_last_updated_timestamp = max_eval_timestamp
@@ -228,12 +247,20 @@ if args.sort:
     else:
         df = df.sort_values(by=args.sort)
 
+if args.columns:
+    unknown = [c for c in args.columns if c not in df.columns]
+    if unknown:
+        raise ValueError(f"Unknown columns {unknown}. Available: {list(df.columns)}")
+    df = df[args.columns]
+
 if args.exclude_cols:
     cols = [c for c in df.columns if c not in args.exclude_cols]
     df = df[cols]
 
 md_str = df.to_markdown(index=False)
 print(md_str)
+if args.table_only:
+    raise SystemExit(0)
 
 # Print reversed header (just to help with column names at end)
 header = md_str.splitlines()[0:2]
