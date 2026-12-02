@@ -402,7 +402,7 @@ flag (set when an evaluation is older than the training it evaluates).
 
 ## Monitoring training metrics
 
-`monitor_metrics.py` serves a small interactive page that plots `train/metrics.csv`
+`monitor_metrics.py` serves a small interactive page that plots each run's `train/metrics.csv`
 of any runs, live:
 
 ```bash
@@ -413,6 +413,11 @@ python monitor_metrics.py --log-dir logs logs_fewshot --port 8050
 ssh -L 8050:localhost:8050 <node>
 ```
 
+- **What is read:** a run is a folder with its own `train/metrics.csv` (or
+  `TRAIN_START`). Values, in charts and the leaderboard, come only from that
+  file. `evaluate/<ckpt>/metrics.csv` is only checked to show the
+  evaluating/evaluated status. Folders inside a run (`evaluate/`, `outputs/`,
+  `device_stats/`, `checkpoints/`) are never listed as runs.
 - **Runs:** pick up to 16 runs in the sidebar. Runs 1–8 each get their own
   hue; runs 9–16 get darker shades of the same hues. Each run keeps its color
   while selected. The sidebar also shows each run's status (training /
@@ -507,6 +512,9 @@ ssh -L 8050:localhost:8050 <node>
   browser, **Load defaults** applies them, and **Reset** restores the
   built-in values. A browser with no saved settings starts from the server
   defaults.
+- **Side panel:** « in the panel's header hides it (views, log folders,
+  runs), so charts and the leaderboard get the full width; » at the left of
+  the tabs brings it back. Remembered per browser.
 - **Toolbar icons:** refresh now, shrink all panes, copy link, settings, theme.
 - **Pane size:** the expand button makes a pane full width and taller, and
   moves it before the other panes (setting). The grip

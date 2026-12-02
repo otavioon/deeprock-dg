@@ -2,7 +2,9 @@
 """Interactive monitor for DeepRock training metrics.
 
 Serves a local web page that lists the runs under one or more log folders
-(any `<run>/train/metrics.csv`), and plots any logged metric as line charts
+(any `<run>/train/metrics.csv`; evaluation results in `<run>/evaluate/` and
+other run subfolders are never read as metrics), and plots any logged metric
+as line charts
 (x = epoch, with the step in parenthesis). Several panes can show different
 metrics of the same runs. Files are re-read on every refresh, so the page
 follows runs that are still training. Empty cells (Lightning writes partial
@@ -140,6 +142,27 @@ class MetricsStore:
             **self._planned(run_dir),
         }
 
+    # Folders a run writes into: anything below them is part of that run
+    # (evaluate/<ckpt>/metrics.csv, device stats, stdout copies, ...), never a run.
+    RUN_SUBFOLDERS = {"train", "evaluate", "device_stats", "outputs", "checkpoints"}
+
+    def _run_dirs(self, root: Path, candidates) -> List[Path]:
+        """Keep real run folders: a run's values come only from its own
+        <run>/train/metrics.csv. Drops matches inside a run's subfolders (e.g.
+        a "train" folder under evaluate/ or outputs/) and folders nested in
+        another run."""
+        kept = []
+        for run_dir in candidates:
+            try:
+                parts = run_dir.relative_to(root).parts
+            except ValueError:
+                continue
+            if any(part in self.RUN_SUBFOLDERS for part in parts):
+                continue
+            kept.append(run_dir)
+        kept_set = set(kept)
+        return [d for d in kept if not any(parent in kept_set for parent in d.parents)]
+
     def scan(self) -> List[dict]:
         runs = []
         found: Dict[str, Path] = {}
@@ -147,7 +170,7 @@ class MetricsStore:
             # runs with metrics, and runs that started but have not logged yet
             candidates = {p.parent.parent for p in root.rglob("train/metrics.csv")}
             candidates |= {p.parent for p in root.rglob("TRAIN_START")}
-            for run_dir in sorted(candidates):
+            for run_dir in sorted(self._run_dirs(root, candidates)):
                 run_id = self._display(run_dir)
                 if run_id in found:
                     continue

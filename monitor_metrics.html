@@ -74,6 +74,13 @@
 
   /* ---------- layout ---------- */
   .app { display: grid; grid-template-columns: 320px 1fr; min-height: 100vh; }
+  .app.side-collapsed { grid-template-columns: 1fr; }
+  .app.side-collapsed > aside { display: none; }
+  .side-toggle { flex: none; }
+  .brand h1 .side-toggle { margin-left: auto; width: 28px; height: 28px; color: var(--ink-3); }
+  .brand h1 .side-toggle:hover { color: var(--ink); }
+  .tabs .side-toggle { align-self: center; margin-right: 4px; display: none; }
+  .app.side-collapsed .tabs .side-toggle { display: inline-flex; }
   aside {
     background: var(--surface);
     border-right: 1px solid var(--border);
@@ -351,7 +358,10 @@
 <div class="app">
   <aside>
     <div class="brand">
-      <h1><span class="logo" aria-hidden="true"></span>DeepRock monitor</h1>
+      <h1><span class="logo" aria-hidden="true"></span>DeepRock monitor
+        <button class="btn ghost icon side-toggle" id="side-collapse" type="button" title="Hide the side panel" aria-label="Hide the side panel" aria-controls="sidebar" aria-expanded="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5L5 8l4.5 4.5M13 3.5v9"/></svg>
+        </button></h1>
       <p>Training metrics from <code style="font-size:12px">train/metrics.csv</code></p>
     </div>
     <div class="side-section">
@@ -390,6 +400,9 @@
 
   <main>
     <div class="tabs" role="tablist" aria-label="Screens">
+      <button class="btn ghost icon side-toggle" id="side-expand" type="button" title="Show the side panel (views, log folders, runs)" aria-label="Show the side panel" aria-controls="sidebar" aria-expanded="false">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5L11 8l-4.5 4.5M3 3.5v9"/></svg>
+      </button>
       <button role="tab" data-screen="charts" aria-selected="true">Charts</button>
       <button role="tab" data-screen="board" aria-selected="false">Leaderboard</button>
     </div>
@@ -497,6 +510,7 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   settingsSaved: false,   // true once settings were stored in this browser
   screen: "charts",       // "charts" | "board"
+  sideCollapsed: false,   // side panel (views, folders, runs) hidden
   board: newBoard(),
   xMode: "epoch",
   refresh: 15,
@@ -510,7 +524,7 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved) {
-      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView", "screen"]) if (k in saved) state[k] = saved[k];
+      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView", "screen", "sideCollapsed"]) if (k in saved) state[k] = saved[k];
       if (saved.board) state.board = { ...newBoard(), ...saved.board };
       if (saved.settings) { state.settings = { ...DEFAULT_SETTINGS, ...saved.settings }; state.settingsSaved = true; }
       paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
@@ -526,8 +540,8 @@ function newPane() {
 
 function save() {
   try {
-    const { selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board } = state;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board }));
+    const { selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board, sideCollapsed } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView, settings, screen, board, sideCollapsed }));
   } catch (e) { /* ignore */ }
 }
 
@@ -1657,6 +1671,18 @@ async function applyView(name) {
 // ----------------------------------------------------------------------
 const BUILTIN_CRITERIA = ["min:val_loss", "last", "min:train_loss"];
 
+// Side panel: collapse/expand (charts take the freed width: the pane grid's
+// ResizeObserver redraws them)
+function applySidebar() {
+  document.querySelector(".app").classList.toggle("side-collapsed", !!state.sideCollapsed);
+  $("#side-collapse").setAttribute("aria-expanded", String(!state.sideCollapsed));
+  $("#side-expand").setAttribute("aria-expanded", String(!state.sideCollapsed));
+}
+function setSidebar(collapsed) {
+  state.sideCollapsed = collapsed; save(); applySidebar();
+  (collapsed ? $("#side-expand") : $("#side-collapse")).focus({ preventScroll: true });
+}
+
 function applyScreen() {
   document.body.dataset.screen = state.screen;
   document.querySelectorAll(".tabs [data-screen]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.screen === state.screen)));
@@ -2215,6 +2241,9 @@ function init() {
     if (state.screen === "board") { renderBoard(); fetchMissingBoardData(); } else renderPanes();
   }));
   applyScreen();
+  $("#side-collapse").addEventListener("click", () => setSidebar(true));
+  $("#side-expand").addEventListener("click", () => setSidebar(false));
+  applySidebar();
   $("#clear-sel").addEventListener("click", () => { state.selected = []; state.slots = {}; save(); renderSidebar(); renderPanes(); });
   $("#add-root-form").addEventListener("submit", async e => {
     e.preventDefault();
