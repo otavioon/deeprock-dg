@@ -12,6 +12,7 @@ ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain
 HEADS="pup"
 ALGORITHMS_CONFIGS="erm_default rsc_default"
+SEEDS="0 1 2"
 
 COUNTER=0
 for algorithm_config in $ALGORITHMS_CONFIGS; do
@@ -19,7 +20,7 @@ for algorithm_config in $ALGORITHMS_CONFIGS; do
         for etype in $ETYPES; do
             for lr in $LRS; do
                 for head in $HEADS; do
-                    for seed in {0..2}; do
+                    for seed in $SEEDS; do
                         for exp in $EXPS; do
                             sbatch ./eval_sfm_toptop.sh --vit $vit --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config
                             COUNTER=$((COUNTER + 1))
