@@ -208,7 +208,7 @@
   }
   .tooltip.show { opacity: 1; }
   .tooltip .tt-head { color: var(--ink-2); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-  .tooltip .tt-row { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; padding: 2px 0; }
+  .tooltip .tt-row { display: grid; grid-template-columns: 18px auto 1fr; gap: 10px; align-items: center; padding: 2px 0; }
   .tooltip .tt-val { font-weight: 650; font-variant-numeric: tabular-nums; }
   .tooltip .tt-lab { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tooltip .tt-step { color: var(--ink-3); }
@@ -220,7 +220,23 @@
   .legend .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
 
-  .table-wrap { margin-top: 10px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .table-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+  .table-opt { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+  .table-opt input { accent-color: var(--accent); margin: 0; }
+  .table-count { font-variant-numeric: tabular-nums; }
+  .table-wrap { margin-top: 6px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--ink); background: var(--hover); }
+  th.sortable.sorted { color: var(--ink); }
+  th .dash { vertical-align: middle; margin-right: 6px; flex: none; }
+  th.series { max-width: 220px; vertical-align: bottom; }
+  th .th-metric { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+  th .th-metric span, th .th-run { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  th .th-run { font-weight: 400; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+  [hidden] { display: none !important; }
+  .tt-vals { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
+  .tt-cell { display: inline-flex; align-items: center; gap: 5px; }
+  .tt-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--ink-2); margin: -2px 0 6px; font-size: 12px; }
   table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
   th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--ink-2); }
@@ -353,7 +369,10 @@ function load() {
   if (!state.panes.length) state.panes = [newPane()];
 }
 const DEFAULT_HEIGHT = 300, EXPANDED_HEIGHT = 560, MIN_HEIGHT = 180, MAX_HEIGHT = 1400;
-function newPane() { return { id: paneSeq++, metrics: [], log: false, table: false, wide: false, height: DEFAULT_HEIGHT }; }
+function newPane() {
+  return { id: paneSeq++, metrics: [], log: false, table: false, wide: false, height: DEFAULT_HEIGHT,
+           joinEpochs: false, sort: { key: "epoch", dir: 1 } };
+}
 
 function save() {
   try {
@@ -717,7 +736,7 @@ function renderPane(pane, metrics) {
         el("button", { class: "btn ghost icon", title: "Remove pane", "aria-label": "Remove pane", onclick: () => removePane(pane.id) }, xIcon()))),
     chips, chart, handle, readout, legend);
   if (pane.wide) card.classList.add("wide");
-  if (pane.table && series.length) card.append(renderTable(series));
+  if (pane.table && series.length) card.append(renderTable(series, pane));
   return card;
 }
 
@@ -779,20 +798,83 @@ function xIcon() {
   return svg;
 }
 
-function renderTable(series) {
+// Table view: one column per series. Rows are (epoch, step) pairs, or one row
+// per epoch with "join epochs" (each series' last value in that epoch; the
+// step column is then omitted). Columns sort on click (numeric, empty last).
+function tableRows(series, joinEpochs) {
   computeX(series);
-  const rows = new Map();   // key epoch|step -> {e, s, vals}
+  const rows = new Map();
   series.forEach((s, si) => {
     for (const p of s.xy) {
-      const key = `${p.e}|${p.s}`;
-      if (!rows.has(key)) rows.set(key, { e: p.e, s: p.s, x: p.x, vals: {} });
-      rows.get(key).vals[si] = p.y;
+      const key = joinEpochs ? `${p.e}` : `${p.e}|${p.s}`;
+      if (!rows.has(key)) rows.set(key, { e: p.e, s: p.s, vals: {}, steps: {} });
+      const row = rows.get(key);
+      // join: keep the value of the latest step of this epoch
+      if (!joinEpochs || row.steps[si] == null || (p.s ?? -1) >= row.steps[si]) {
+        row.vals[si] = p.y; row.steps[si] = p.s ?? -1;
+      }
+      if (joinEpochs) row.s = Math.max(row.s ?? -Infinity, p.s ?? -Infinity);
     }
   });
-  const sorted = [...rows.values()].sort((a, b) => (a.s ?? 0) - (b.s ?? 0) || (a.e ?? 0) - (b.e ?? 0));
-  const thead = el("tr", {}, el("th", { text: "epoch (step)" }), ...series.map(s => el("th", { title: s.label, text: s.label.length > 28 ? s.label.slice(0, 27) + "…" : s.label })));
-  const body = sorted.map(r => el("tr", {}, el("td", { text: `${r.e ?? "–"} (${r.s ?? "–"})` }), ...series.map((s, si) => el("td", { text: fmtValue(r.vals[si]) }))));
-  return el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, thead), el("tbody", {}, ...body)));
+  return [...rows.values()];
+}
+
+function renderTable(series, pane) {
+  pane.sort ||= { key: "epoch", dir: 1 };
+  const join = !!pane.joinEpochs;
+  const rows = tableRows(series, join);
+  const runNames = runLabels();
+  const columns = [
+    { key: "epoch", label: "epoch", get: r => r.e },
+    ...(join ? [] : [{ key: "step", label: "step", get: r => r.s }]),
+    ...series.map((s, si) => ({ key: `s${si}:${s.runId}|${s.metric}`, label: `${s.metric} — ${s.runId}`,
+      metric: s.metric, run: runNames[s.runId] ?? s.runId, color: s.color, dash: s.dash, get: r => r.vals[si] })),
+  ];
+  let sortCol = columns.find(c => c.key === pane.sort.key);
+  if (!sortCol) { pane.sort = { key: "epoch", dir: 1 }; sortCol = columns[0]; }
+  const dir = pane.sort.dir === -1 ? -1 : 1;
+  const tiebreak = (a, b) => (a.e ?? 0) - (b.e ?? 0) || (a.s ?? 0) - (b.s ?? 0);
+  rows.sort((a, b) => {
+    const va = sortCol.get(a), vb = sortCol.get(b);
+    const na = va == null || !isFinite(va), nb = vb == null || !isFinite(vb);
+    if (na !== nb) return na ? 1 : -1;            // empty cells last, either direction
+    if (!na && va !== vb) return dir * (va - vb);
+    return tiebreak(a, b);
+  });
+
+  const wrap = el("div", { class: "table-block" });
+  const rerender = () => { wrap.replaceWith(renderTable(series, pane)); save(); };
+  const join_ = el("label", { class: "table-opt", title: "One row per epoch: each column takes its last value in that epoch (fills the gaps between metrics logged at different steps)" },
+    el("input", { type: "checkbox", ...(join ? { checked: true } : {}), onchange: e => { pane.joinEpochs = e.target.checked; if (join && pane.sort.key === "step") pane.sort = { key: "epoch", dir: 1 }; rerender(); } }),
+    el("span", { text: "Join rows of the same epoch (ignore step)" }));
+  const count = el("span", { class: "table-count", text: `${rows.length} row${rows.length === 1 ? "" : "s"}` });
+
+  const header = el("tr", {}, ...columns.map(col => {
+    const active = col.key === pane.sort.key;
+    const arrow = active ? (dir === 1 ? " ▲" : " ▼") : "";
+    const th = el("th", {
+      class: `sortable${active ? " sorted" : ""}`, title: `${col.label} — click to sort`, tabindex: "0",
+      "aria-sort": active ? (dir === 1 ? "ascending" : "descending") : "none",
+      onclick: () => { pane.sort = { key: col.key, dir: active ? -dir : 1 }; rerender(); },
+      onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } },
+    });
+    if (col.metric) {
+      // two lines: metric (with the line key) / run, each truncated on its own
+      th.classList.add("series");
+      th.append(el("div", { class: "th-metric" }, lineKey(col.color, col.dash, 14), el("span", { text: col.metric + arrow })),
+        el("div", { class: "th-run", text: col.run }));
+    } else {
+      th.append(el("span", { text: col.label + arrow }));
+    }
+    return th;
+  }));
+  const body = rows.map(r => el("tr", {}, ...columns.map((col, ci) => {
+    const v = col.get(r);
+    return el("td", { text: ci < (join ? 1 : 2) ? (v ?? "–") : fmtValue(v) });
+  })));
+  wrap.append(el("div", { class: "table-bar" }, join_, count),
+    el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, header), el("tbody", {}, ...body))));
+  return wrap;
 }
 
 function addPane() {
@@ -1006,22 +1088,35 @@ function drawPane(pane) {
     const headText = head ? (state.xMode === "epoch" ? `Epoch ${head.e} (step ${head.s})` : `Step ${head.s} (epoch ${head.e})`) : "";
     const readout = document.getElementById(`readout-${pane.id}`);
 
+    // One entry per run: solid key in the run's color, then one value per
+    // metric (each preceded by the metric's dash key when there are several).
+    const labels = runLabels();
+    const multi = pane.metrics.length > 1;
+    const byRun = new Map();
+    for (const { s, p } of rows) {
+      if (!byRun.has(s.runId)) byRun.set(s.runId, { color: s.color, label: labels[s.runId] ?? s.runId, cells: [] });
+      byRun.get(s.runId).cells.push({ s, p });
+    }
+    const valuesOf = run => el("span", { class: "tt-vals" }, ...run.cells.map(({ s, p }) => el("span", {
+      class: "tt-cell", title: `${s.metric}${p && head && p.s !== head.s ? ` · step ${p.s}` : ""}` },
+      multi ? lineKey(cssVar("--ink-2"), s.dash, 14) : null,
+      el("span", { class: "tt-val", text: p ? fmtValue(p.y) : "–" }))));
+
     if (state.hover === "below" && readout) {
       // values in a strip under the chart: nothing covers the plot
       readout.replaceChildren(el("span", { class: "readout-head", text: headText }),
-        ...rows.map(({ s, p }) => el("span", { class: "readout-item", title: `${s.label}${p && head && p.s !== head.s ? ` · step ${p.s}` : ""}` },
-          lineKey(s.color, s.dash, 14), el("span", { class: "tt-val", text: p ? fmtValue(p.y) : "–" }),
-          el("span", { class: "readout-lab", text: s.label }))));
+        ...[...byRun.values()].map(run => el("span", { class: "readout-item", title: run.label },
+          lineKey(run.color, [], 14), valuesOf(run), el("span", { class: "readout-lab", text: run.label }))));
       return;
     }
     if (state.hover !== "tooltip") return;   // "off": crosshair and markers only
 
     tooltip.replaceChildren(el("div", { class: "tt-head", text: headText }));
-    for (const { s, p } of rows) {
-      const extra = p && head && p.s !== head.s ? ` · step ${p.s}` : "";
-      tooltip.append(el("div", { class: "tt-row" }, lineKey(s.color, s.dash, 16),
-        el("span", { class: "tt-val", text: p ? fmtValue(p.y) : "–" }),
-        el("span", { class: "tt-lab", title: s.label }, document.createTextNode(s.label), el("span", { class: "tt-step", text: extra }))));
+    if (multi) tooltip.append(el("div", { class: "tt-legend" }, ...pane.metrics.map((m, mi) =>
+      el("span", { class: "tt-cell" }, lineKey(cssVar("--ink-2"), DASHES[mi % DASHES.length], 14), el("span", { text: m })))));
+    for (const run of byRun.values()) {
+      tooltip.append(el("div", { class: "tt-row" }, lineKey(run.color, [], 16), valuesOf(run),
+        el("span", { class: "tt-lab", title: run.label, text: run.label })));
     }
     tooltip.classList.add("show");
     // Pinned to the top corner of the plot opposite the pointer, so it never

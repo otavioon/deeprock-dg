@@ -425,6 +425,14 @@ ssh -L 8050:localhost:8050 <node>
   values appear: a box pinned to the chart corner away from the pointer, a
   strip under each chart (nothing covers the plot), or nowhere (crosshair and
   markers only).
+- **Tables:** the **Table** toggle on a pane lists the values with separate
+  `epoch` and `step` columns. Click a header to sort by it (numerically; empty
+  cells last; click again to reverse). The default order is epoch. **Join rows
+  of the same epoch** shows one row per epoch, using each column's last value
+  in that epoch, without the step column. That fills the gaps between metrics
+  logged at different steps.
+- **Hover readout:** one line per run (a solid line in the run's color),
+  with one value per metric, each preceded by the metric's dash key.
 - **Pane size:** the expand button makes a pane full width and taller. The grip
   under each chart resizes its height (drag, or arrow keys; double-click
   resets it). Sizes are remembered.
