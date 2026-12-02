@@ -1,18 +1,15 @@
 import argparse
-import copy
 import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Any, Dict
 
 import torch
 import torch.nn as nn
 import yaml
 from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
 
-from deeprock.main import TASKS, benchmark
-from deeprock.metadata import build_experiment_metadata
+from deeprock.cli import run_benchmark
 
 task_images = {
     "facies:aicrowd_seamai": (1008, 592),
@@ -31,6 +28,10 @@ with open(ALGORITHM_CONFIGS_FILE, "r", encoding="utf-8") as f:
     valid_algorithm_configs = yaml.safe_load(f)
 
 BACKBONE_CKPT = "/tatu/unicamp_spfm/pretrain_weights/resnet50/deeplabv3_resnet50_coco-cd0a2569.pth"
+BACKBONE_CONFIG = {
+    "class_path": "minerva.models.nets.image.deeplabv3.DeepLabV3Backbone",
+    "init_args": {"pretrained": False},
+}
 DATA_DIR = "/tatu/unicamp_spfm/datasets/DeepRock"
 BSDS_PATH = "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500"
 NO_NORM_TASKS = [
@@ -152,12 +153,13 @@ def main():
             )
             backbone = instantiate(random=args.random)
             norm = None if task in NO_NORM_TASKS else "znorm"
-            # Task defaults (batch sizes, dataset) are copied before
-            # benchmark() runs, as it updates them in place.
-            task_defaults = copy.deepcopy(TASKS[task][1])
-
-            benchmark_kwargs: Dict[str, Any] = dict(
+            # Like `python -m deeprock.cli`: config.yaml holds every
+            # benchmark() argument (jsonargparse format), run_info.yaml the
+            # run_metadata below plus runtime-resolved values (datamodule
+            # batch sizes, dataset sizes, ...).
+            run_benchmark(
                 backbone=backbone,
+                backbone_config=BACKBONE_CONFIG,
                 task=task,
                 data_dir=DATA_DIR,
                 logs_dir=logs_dir,
@@ -179,32 +181,17 @@ def main():
                 skip_completed=False,
                 stages=args.stages,
                 bsds_path=BSDS_PATH,
-            )
-
-            # Like deeprock/cli.py: only (over)write config.yaml when training,
-            # so evaluation-only runs keep the training config.
-            experiment_metadata = None
-            if "train" in args.stages:
-                experiment_metadata = build_experiment_metadata(
-                    benchmark_kwargs,
-                    extra={
-                        "script": Path(__file__).name,
-                        "script_args": vars(args),
-                        "algorithm_config": {
-                            "name": args.algorithm_config,
-                            "file": ALGORITHM_CONFIGS_FILE,
-                            **valid_algorithm_configs[args.algorithm_config],
-                        },
-                        "backbone": {
-                            "class_path": "minerva.models.nets.image.deeplabv3.DeepLabV3Backbone",
-                            "init_args": {"pretrained": False},
-                            "weights": None if args.random else BACKBONE_CKPT,
-                        },
-                        "task_defaults": task_defaults,
+                run_metadata={
+                    "script": Path(__file__).name,
+                    "script_args": vars(args),
+                    "algorithm_config": {
+                        "name": args.algorithm_config,
+                        "file": ALGORITHM_CONFIGS_FILE,
+                        **valid_algorithm_configs[args.algorithm_config],
                     },
-                )
-
-            benchmark(**benchmark_kwargs, experiment_metadata=experiment_metadata)
+                    "backbone_weights": None if args.random else BACKBONE_CKPT,
+                },
+            )
 
             print("-" * 80)
             print()

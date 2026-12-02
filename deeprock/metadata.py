@@ -37,6 +37,8 @@ def to_serializable(value: Any) -> Any:
         return {"class_path": _qualname(type(value))}
     if inspect.isclass(value) or inspect.isfunction(value):
         return _qualname(value)
+    if getattr(value, "ndim", None) == 0 and hasattr(value, "item"):
+        return to_serializable(value.item())  # numpy/torch scalars
     return repr(value)
 
 
@@ -91,3 +93,137 @@ def build_experiment_metadata(
         "git": _git_info(),
     }
     return yaml.safe_dump(config, sort_keys=False, default_flow_style=False)
+
+
+def _count_params(module: Any) -> Dict[str, int]:
+    if not isinstance(module, nn.Module):
+        return {}
+    params = list(module.parameters())
+    return {
+        "total": sum(p.numel() for p in params),
+        "trainable": sum(p.numel() for p in params if p.requires_grad),
+    }
+
+
+def _safe(fn, default=None):
+    try:
+        return fn()
+    except Exception:
+        return default
+
+
+def _shape(x: Any) -> Any:
+    shape = getattr(x, "shape", None)
+    return list(shape) if shape is not None else None
+
+
+def _datamodule_info(datamodule: Any) -> Dict[str, Any]:
+    dm = datamodule
+    train_ds = getattr(dm, "train_dataset", None)
+    val_ds = getattr(dm, "val_dataset", None)
+    test_ds = getattr(dm, "test_dataset", None)
+    batch_size = getattr(dm, "batch_size", None)
+    drop_last = getattr(dm, "drop_last_train", None)
+    num_train = _safe(lambda: len(train_ds))
+    train_batches = None
+    if num_train is not None and batch_size:
+        train_batches = (
+            num_train // batch_size if drop_last else -(-num_train // batch_size)
+        )
+    sample = _safe(lambda: train_ds[0])
+    attrs = [
+        "dataset", "partition", "batch_size", "eval_batch_size", "crop_size",
+        "model_resolution", "norm", "domain_norm", "channels", "seed",
+        "drop_last_train", "num_domains", "train_subset_type",
+        "train_subset_size", "train_subset_kwargs",
+    ]
+    info: Dict[str, Any] = {"class_path": _qualname(type(dm))}
+    info.update({a: getattr(dm, a, None) for a in attrs})
+    info.update(
+        {
+            # Same rule as DeepRockDataModule.val_dataloader
+            "val_batch_size": _safe(
+                lambda: batch_size if val_ds.crop_size is None else 1
+            ),
+            "out_channels": _safe(lambda: dm.out_channels),
+            "output_shape": _safe(lambda: dm.output_shape),
+            "num_train_samples": num_train,
+            "num_val_samples": _safe(lambda: len(val_ds)),
+            "num_test_samples": _safe(lambda: len(test_ds)),
+            "train_batches_per_epoch": train_batches,
+            "train_input_shape": _safe(lambda: _shape(sample[0])),
+            "train_label_shape": _safe(lambda: _shape(sample[1])),
+        }
+    )
+    return info
+
+
+def _environment_info() -> Dict[str, Any]:
+    import platform
+
+    import torch
+
+    info: Dict[str, Any] = {
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "lightning": _safe(lambda: __import__("lightning").__version__),
+        "cuda_available": torch.cuda.is_available(),
+    }
+    if torch.cuda.is_available():
+        info["cuda_version"] = torch.version.cuda
+        info["gpus"] = [
+            torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())
+        ]
+    return info
+
+
+def build_run_info(
+    task: str,
+    deeprock_task: Any,
+    model: Any,
+    algorithm_module: Any,
+    training: Optional[Dict[str, Any]] = None,
+    extra: Optional[Dict[str, Any]] = None,
+) -> str:
+    """YAML with values resolved at runtime by `benchmark()` (task defaults,
+    datamodule batch sizes, dataset sizes, shapes, parameter counts, ...),
+    complementing `config.yaml` (which only holds the given arguments)."""
+    info: Dict[str, Any] = {
+        "task": {
+            "name": task,
+            "class_path": _qualname(type(deeprock_task)),
+            "task_type": getattr(deeprock_task, "task_type", None),
+            "num_domains": getattr(deeprock_task, "num_domains", None),
+            "default_metric": getattr(deeprock_task, "default_metric", None),
+            "fast_mode": getattr(deeprock_task, "fast_mode", None),
+            "loss": _safe(lambda: _qualname(type(deeprock_task.loss))),
+            "test_metrics": _safe(lambda: list(deeprock_task.test_metrics or {})),
+        },
+        "datamodule": _datamodule_info(getattr(deeprock_task, "datamodule", None)),
+        "model": {
+            "class_path": _qualname(type(model)),
+            "algorithm_class_path": _qualname(type(algorithm_module)),
+            "backbone": {
+                "class_path": _qualname(type(model.backbone)),
+                "params": _count_params(model.backbone),
+            },
+            "prediction_head": {
+                "class_path": _qualname(type(model.prediction_head)),
+                "params": _count_params(model.prediction_head),
+            },
+            "adapter": to_serializable(getattr(model, "adapter", None)),
+            "params": _count_params(model),
+        },
+        "training": training or {},
+        "extra": extra or {},
+        "environment": _safe(_environment_info, {}),
+        "run_info": {
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "command": " ".join(sys.argv),
+            "hostname": socket.gethostname(),
+            "git": _git_info(),
+        },
+    }
+    return yaml.safe_dump(
+        to_serializable(info), sort_keys=False, default_flow_style=False
+    )

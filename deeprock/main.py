@@ -26,6 +26,7 @@ from deeprock.model import DeepRockModel
 from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.outputs import output_log_paths, using_redirected_outputs
+from deeprock.metadata import build_run_info
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
@@ -82,6 +83,17 @@ def mark_done(done_file: str):
         with open(done_file, "w") as f:
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             f.write(now)
+
+
+def write_run_info(path: Path, **kwargs):
+    """Write `build_run_info(**kwargs)` to `path`. Never fails the run."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(build_run_info(**kwargs))
+        print(f"Run info saved to {path}")
+    except Exception as e:
+        print(f"WARNING: could not save run info to {path}: {e!r}")
 
 
 def checkpointing_callbacks(ckpt_path: Path):
@@ -184,7 +196,18 @@ def benchmark(
     fast_mode: bool = False,
     bsds_path: PathLike = None,
     log_outputs: bool = True,
+    run_metadata: Optional[Dict[str, Any]] = None,
 ):
+    """Train and/or evaluate `backbone` (+ prediction head) on a DeepRock task.
+
+    Parameters
+    ----------
+    run_metadata : dict, optional
+        Extra (serializable) information about the run (e.g. backbone weights,
+        script arguments). Saved, together with values resolved at runtime
+        (datamodule batch sizes, dataset sizes, parameter counts, ...), to
+        `<logs_dir>/<task>/<execution_id>/run_info.yaml` when training runs.
+    """
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
 
@@ -365,6 +388,34 @@ def benchmark(
                 )  # Remove the EVALUATE_DONE file to allow re-running evaluation
                 with mark_done(train_start_file):
                     pass # Log execution start
+
+                write_run_info(
+                    run_dir / "run_info.yaml",
+                    task=task,
+                    deeprock_task=deeprock_task,
+                    model=model,
+                    algorithm_module=algorithm_module,
+                    training=dict(
+                        algorithm=algorithm,
+                        algorithm_kwargs=algorithm_kwargs or {},
+                        learning_rate=learning_rate,
+                        freeze_backbone=freeze_backbone,
+                        optimizer=optimizer,
+                        epochs=epochs,
+                        max_steps=max_steps,
+                        val_check_interval=(
+                            max_steps // 10 if max_steps is not None else None
+                        ),
+                        accelerator=accelerator,
+                        devices=devices,
+                        precision=precision,
+                        seed=execution_id,
+                        debug_mode=debug_mode,
+                        fast_mode=fast_mode,
+                        enforce_interpolation=enforce_interpolation,
+                    ),
+                    extra=run_metadata,
+                )
 
                 with mark_done(train_done_file):
                     train(

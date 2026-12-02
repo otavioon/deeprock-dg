@@ -1,19 +1,14 @@
-from deeprock.main import benchmark
-import torch
-import os
-import yaml
 import argparse
+import os
+import sys
+import traceback
 
-from functools import partial
-
-from timm.layers import to_2tuple
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-import timm.models.vision_transformer
-import torch
-from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
 import yaml
+from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
+
+from deeprock.cli import run_benchmark
 
 
 task_images = {
@@ -27,16 +22,31 @@ task_images = {
     # "super_resolution:seismic_super_resolution": (128, 128),
 }
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ALGORITHM_CONFIG = "erm_default"
-ALGORITHM_CONFIGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "algorithm_configs.yaml")
+ALGORITHM_CONFIGS_FILE = os.path.join(SCRIPT_DIR, "algorithm_configs.yaml")
+SIZES_FILE = os.path.join(SCRIPT_DIR, "sizes.yaml")
 with open(ALGORITHM_CONFIGS_FILE, "r", encoding="utf-8") as f:
     valid_algorithm_configs = yaml.safe_load(f)
 
+BACKBONE_CKPT = "/tatu/unicamp_spfm/pretrain_weights/resnet50/deeplabv3_resnet50_coco-cd0a2569.pth"
+BACKBONE_CONFIG = {
+    "class_path": "minerva.models.nets.image.deeplabv3.DeepLabV3Backbone",
+    "init_args": {"pretrained": False},
+}
+DATA_DIR = "/tatu/unicamp_spfm/datasets/DeepRock"
+BSDS_PATH = "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500"
+NO_NORM_TASKS = [
+    "seismic_attribute_computation:F3:envelope",
+    "seismic_attribute_computation:F3:semblance",
+    "super_resolution:seismic_super_resolution",
+]
+
+
 def instantiate(random=False):
     model = DeepLabV3Backbone(pretrained=False)
-    ckpt = '/tatu/unicamp_spfm/pretrain_weights/resnet50/deeplabv3_resnet50_coco-cd0a2569.pth'
     if not random:
-        state_dict = torch.load(ckpt, map_location="cpu", weights_only=True)
+        state_dict = torch.load(BACKBONE_CKPT, map_location="cpu", weights_only=True)
 
         # Keep only backbone weights and strip the "backbone." prefix
         backbone_state_dict = {
@@ -52,7 +62,7 @@ def instantiate(random=False):
         print("Loaded model")
         print("Missing:", missing)
         print("Unexpected:", unexpected)
-    
+
     return model
 
 
@@ -66,72 +76,48 @@ def adapter(
         pass
     return x
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
 
+def parse_args():
+    parser = argparse.ArgumentParser()
     parser.add_argument(
         "--prediction-head",
         "-p",
         choices=["linear", "mlp", "aspp", "linear-regression", "mlp-regression"],
-        default="linear"
+        default="linear",
     )
-
+    parser.add_argument("--random", "-r", action="store_true")
+    parser.add_argument("--freeze", "-f", action="store_true")
+    parser.add_argument("--seed", "-s", type=int, default=0)
     parser.add_argument(
-        "--random",
-        "-r",
-        action="store_true"
-    )
-    
-    parser.add_argument(
-        "--freeze",
-        "-f",
-        action="store_true"
-    )
-
-    parser.add_argument(
-        "--seed",
-        "-s",
-        type=int,
-        default=0,
-    )
-
-    parser.add_argument(
-        '--tasks',
+        "--tasks",
         nargs="+",
-        required=False,
-        default=None
+        choices=list(task_images.keys()),
+        default=None,
     )
-
     parser.add_argument(
         "--algorithm_config",
         "--algorithm-config",
         "-a",
         dest="algorithm_config",
         choices=list(valid_algorithm_configs.keys()),
-        default="erm_default"
+        default=DEFAULT_ALGORITHM_CONFIG,
     )
-
     parser.add_argument(
-        '--subset_type',
+        "--subset_type",
         nargs="+",
-        required=False,
-        default=["random", "binary_tree"]
+        default=["random", "binary_tree"],
     )
-    parser.add_argument(
-        "--lr",
-        default=1e-4,
-        required=None,
-        type=float
-    )
-
+    parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
         "--stages",
         default="evaluate",
-        required=False,
-        choices=["train", "evaluate", "train+evaluate"]
+        choices=["train", "evaluate", "train+evaluate"],
     )
+    return parser.parse_args()
 
-    args = parser.parse_args()
+
+def main():
+    args = parse_args()
     lr_str = "" if args.lr == 1e-4 else f"_lr={args.lr}"
     # The default ERM config keeps the pre-algorithm-API folder name.
     algo_str = "" if args.algorithm_config == DEFAULT_ALGORITHM_CONFIG else f"_algo={args.algorithm_config}"
@@ -139,16 +125,17 @@ if __name__ == "__main__":
     if tasks_to_run is None:
         tasks_to_run = list(task_images.keys())
 
-    algorithm = valid_algorithm_configs[args.algorithm_config]["algorithm"]
-    algorithm_kwargs = dict(valid_algorithm_configs[args.algorithm_config].get("algorithm_kwargs") or {})
+    algorithm_config = valid_algorithm_configs[args.algorithm_config]
+    algorithm = algorithm_config["algorithm"]
+    algorithm_kwargs = dict(algorithm_config.get("algorithm_kwargs") or {})
 
     print(f"The following tasks will be executed (in order): {tasks_to_run}")
 
-    with open("sizes.yaml", "r", encoding="utf-8") as f:
+    with open(SIZES_FILE, "r", encoding="utf-8") as f:
         task_sizes = yaml.safe_load(f)
 
+    failed = []
     for task in tasks_to_run:
-        img_size = task_images[task]
         try:
             record = [t for t in task_sizes if t["dataset"] == task][0]
         except Exception as e:
@@ -156,8 +143,8 @@ if __name__ == "__main__":
             print(e)
             raise
         batch_size = record["batch_size"]
-        total_train_samples_in_dataset =  record["train_samples"]
-        max_steps = ((total_train_samples_in_dataset//batch_size) * 100) // 10 
+        total_train_samples_in_dataset = record["train_samples"]
+        max_steps = ((total_train_samples_in_dataset // batch_size) * 100) // 10
         for subset_type in args.subset_type:
             for size_dict in record["data_sizes"]:
                 subset_name = size_dict["name"]
@@ -167,33 +154,39 @@ if __name__ == "__main__":
                     f"deeplab_{args.prediction_head}_{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}{lr_str}{algo_str}_subset={subset_type}__{subset_name}",
                 )
                 try:
-                    print(f"**Running {task} with DeepLabV3 + {args.prediction_head} head \n\tfreeze_backbone: {args.freeze}\n\tseed: {args.seed}\n\trandom: {args.random}\n\tsteps: {max_steps}\n\tsubset_type: {subset_type} ({subset_name})\n\tLog dir: {logs_dir}")
-                    backbone = instantiate(
-                        random=args.random,
+                    print(
+                        f"**Running {task} with DeepLabV3 + {args.prediction_head} head"
+                        f"\n\talgorithm_config: {args.algorithm_config} ({algorithm}, {algorithm_kwargs})"
+                        f"\n\tfreeze_backbone: {args.freeze}\n\tseed: {args.seed}\n\trandom: {args.random}"
+                        f"\n\tsteps: {max_steps}\n\tsubset_type: {subset_type} ({subset_name})\n\tLog dir: {logs_dir}"
                     )
-                    
-                    if task in ["seismic_attribute_computation:F3:envelope", "seismic_attribute_computation:F3:semblance", "super_resolution:seismic_super_resolution"]:
-                        norm=None
-                    else:
-                        norm="znorm"
-                    benchmark(
+                    backbone = instantiate(random=args.random)
+                    norm = None if task in NO_NORM_TASKS else "znorm"
+
+                    # Like `python -m deeprock.cli`: config.yaml holds every
+                    # benchmark() argument (jsonargparse format), run_info.yaml
+                    # the run_metadata below plus runtime-resolved values
+                    # (datamodule batch sizes, dataset sizes, ...).
+                    run_benchmark(
                         backbone=backbone,
+                        backbone_config=BACKBONE_CONFIG,
                         task=task,
-                        data_dir="/tatu/unicamp_spfm/datasets/DeepRock",
+                        data_dir=DATA_DIR,
                         logs_dir=logs_dir,
                         algorithm=algorithm,
                         algorithm_kwargs=algorithm_kwargs,
                         prediction_head=args.prediction_head.replace("-regression", ""),
-                        backbone_adapter = None,
-                        max_steps = max_steps,
-                        learning_rate = args.lr,
-                        optimizer= torch.optim.Adam,
-                        model_resolution=8, # is it 8 or 16?
+                        backbone_adapter=None,
+                        max_steps=max_steps,
+                        learning_rate=args.lr,
+                        optimizer=torch.optim.Adam,
+                        model_resolution=8,  # is it 8 or 16?
                         channels=3,
                         accelerator="gpu",
                         freeze_backbone=args.freeze,
-                        norm=norm, # ?
-                        enforce_interpolation=False if "regression" in args.prediction_head  else True, # use small prediction head (smaller output) and interpolate image to original size (input)
+                        norm=norm,
+                        # use small prediction head (smaller output) and interpolate image to original size (input)
+                        enforce_interpolation=False if "regression" in args.prediction_head else True,
                         execution_id=args.seed,
                         progress_bar_refresh_rate=50,
                         subset_type=subset_type,
@@ -201,13 +194,42 @@ if __name__ == "__main__":
                         drop_last_train=True,
                         skip_completed=True,
                         stages=args.stages,
-                        bsds_path="/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500",
+                        bsds_path=BSDS_PATH,
+                        run_metadata={
+                            "script": os.path.basename(__file__),
+                            "script_args": vars(args),
+                            "algorithm_config": {
+                                "name": args.algorithm_config,
+                                "file": ALGORITHM_CONFIGS_FILE,
+                                **algorithm_config,
+                            },
+                            "backbone_weights": None if args.random else BACKBONE_CKPT,
+                            "fewshot": {
+                                "subset_type": subset_type,
+                                "subset_name": subset_name,
+                                "num_samples": num_samples,
+                                "sizes_file": SIZES_FILE,
+                                "sizes_record_batch_size": batch_size,
+                                "sizes_record_train_samples": total_train_samples_in_dataset,
+                                "max_steps_rule": "(train_samples // batch_size) * 100 // 10",
+                            },
+                        },
                     )
 
                     print("-" * 80)
                     print()
-                except Exception as e:
+                except Exception:
+                    failed.append(f"{task} ({subset_type}, {subset_name})")
                     print(f"Error executing experiment to log_dir: {logs_dir} (task={task})")
-                    print(e)
+                    traceback.print_exc()
                     print("-" * 80)
                     print()
+
+    if failed:
+        print(f"{len(failed)} experiment(s) failed: {failed}")
+        sys.exit(1)
+    print("All jobs evaluated!")
+
+
+if __name__ == "__main__":
+    main()
