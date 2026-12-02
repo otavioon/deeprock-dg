@@ -159,6 +159,18 @@
     box-shadow: var(--shadow); padding: 14px 16px 12px; min-width: 0; transition: opacity 0.2s;
   }
   .pane.loading { opacity: 0.72; }
+  .pane:focus { outline: none; }
+  .pane:focus-visible { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+  .pane.flash { animation: pane-flash 1.2s ease-out; }
+  @keyframes pane-flash { 0% { box-shadow: 0 0 0 3px var(--accent), var(--shadow); } 100% { box-shadow: 0 0 0 0 transparent, var(--shadow); } }
+  .pane.dragging { opacity: 0.45; }
+  .pane.drop-before { box-shadow: -4px 0 0 0 var(--accent), var(--shadow); }
+  .pane.drop-after { box-shadow: 4px 0 0 0 var(--accent), var(--shadow); }
+  .pane.wide.drop-before { box-shadow: 0 -4px 0 0 var(--accent), var(--shadow); }
+  .pane.wide.drop-after { box-shadow: 0 4px 0 0 var(--accent), var(--shadow); }
+  .grip { cursor: grab; margin: -2px 2px 0 -8px; color: var(--ink-3); flex: none; }
+  .grip:hover { color: var(--ink); }
+  .grip:active { cursor: grabbing; }
   .pane-head { display: flex; align-items: flex-start; gap: 8px; }
   .pane-title { flex: 1; min-width: 0; }
   .pane-title h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -229,10 +241,15 @@
   th.sortable:hover { color: var(--ink); background: var(--hover); }
   th.sortable.sorted { color: var(--ink); }
   th .dash { vertical-align: middle; margin-right: 6px; flex: none; }
-  th.series { max-width: 220px; vertical-align: bottom; }
+  table.grouped thead tr:first-child th { top: 0; }
+  table.grouped th.index { vertical-align: bottom; }
+  table.grouped th.group { text-align: center; border-left: 1px solid var(--border-strong); max-width: 320px; }
+  table.grouped .th-group { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; color: var(--ink); }
+  table.grouped .th-group span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.grouped th.metric { font-weight: 500; max-width: 200px; }
+  table.grouped .group-start { border-left: 1px solid var(--border-strong); }
   th .th-metric { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
-  th .th-metric span, th .th-run { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  th .th-run { font-weight: 400; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+  th .th-metric span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [hidden] { display: none !important; }
   .tt-vals { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
   .tt-cell { display: inline-flex; align-items: center; gap: 5px; }
@@ -725,8 +742,11 @@ function renderPane(pane, metrics) {
     for (const s of series) legend.append(el("span", { class: "item", title: `${s.runId} · ${s.metric}` }, lineKey(s.color, s.dash), el("span", { text: s.label })));
   }
 
-  const card = el("section", { class: "pane", "aria-label": title },
+  const grip = el("button", { class: "btn ghost icon grip", type: "button", draggable: "true",
+    title: "Drag to move this pane (or focus and press Alt + arrow keys)", "aria-label": `Move pane ${title}` }, gripIcon());
+  const card = el("section", { class: "pane", "aria-label": title, "data-pane": String(pane.id), tabindex: "-1" },
     el("div", { class: "pane-head" },
+      grip,
       el("div", { class: "pane-title" }, el("h2", { text: title, title }), el("div", { class: "sub", text: sub })),
       el("div", { class: "pane-actions" },
         el("button", { class: "toggle", "aria-pressed": String(pane.log), title: "Logarithmic y axis", onclick: () => { pane.log = !pane.log; save(); renderPanes(); }, text: "Log y" }),
@@ -736,8 +756,20 @@ function renderPane(pane, metrics) {
         el("button", { class: "btn ghost icon", title: "Remove pane", "aria-label": "Remove pane", onclick: () => removePane(pane.id) }, xIcon()))),
     chips, chart, handle, readout, legend);
   if (pane.wide) card.classList.add("wide");
+  attachPaneMove(card, grip, pane);
   if (pane.table && series.length) card.append(renderTable(series, pane));
   return card;
+}
+
+function paneCard(id) { return document.querySelector(`.pane[data-pane="${id}"]`); }
+
+// Bring a pane into view, give it keyboard focus and flash its outline.
+function focusPane(id, focusTarget) {
+  const card = paneCard(id);
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  (focusTarget ? card.querySelector(focusTarget) : card)?.focus({ preventScroll: true });
+  card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
 }
 
 function toggleExpand(pane) {
@@ -745,8 +777,75 @@ function toggleExpand(pane) {
   if (pane.wide && (pane.height || DEFAULT_HEIGHT) < EXPANDED_HEIGHT) pane.height = EXPANDED_HEIGHT;
   else if (!pane.wide && pane.height === EXPANDED_HEIGHT) pane.height = DEFAULT_HEIGHT;
   save(); renderPanes();
-  const card = document.getElementById(`chart-${pane.id}`)?.closest(".pane");
-  if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  focusPane(pane.id);
+}
+
+// Rearranging panes: drag the grip onto another pane (drops before/after it),
+// or focus the grip and press Alt + arrow keys.
+let draggedPane = null;
+function movePane(id, toIndex) {
+  const from = state.panes.findIndex(p => p.id === id);
+  if (from < 0) return;
+  const [p] = state.panes.splice(from, 1);
+  toIndex = Math.max(0, Math.min(state.panes.length, toIndex > from ? toIndex - 1 : toIndex));
+  state.panes.splice(toIndex, 0, p);
+  save(); renderPanes();
+}
+function attachPaneMove(card, grip, pane) {
+  grip.addEventListener("dragstart", e => {
+    draggedPane = pane.id;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(pane.id));
+    try { e.dataTransfer.setDragImage(card, 24, 24); } catch (err) { /* optional */ }
+    requestAnimationFrame(() => card.classList.add("dragging"));
+  });
+  grip.addEventListener("dragend", () => {
+    draggedPane = null;
+    document.querySelectorAll(".pane").forEach(c => c.classList.remove("dragging", "drop-before", "drop-after"));
+  });
+  const side = (e) => {
+    const r = card.getBoundingClientRect();
+    // full-width panes: above/below; side-by-side panes: left/right
+    return card.classList.contains("wide") || r.width > card.parentElement.clientWidth * 0.75
+      ? (e.clientY < r.top + r.height / 2 ? "before" : "after")
+      : (e.clientX < r.left + r.width / 2 ? "before" : "after");
+  };
+  card.addEventListener("dragover", e => {
+    if (draggedPane == null || draggedPane === pane.id) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    const where = side(e);
+    card.classList.toggle("drop-before", where === "before");
+    card.classList.toggle("drop-after", where === "after");
+  });
+  card.addEventListener("dragleave", e => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop-before", "drop-after"); });
+  card.addEventListener("drop", e => {
+    if (draggedPane == null || draggedPane === pane.id) return;
+    e.preventDefault();
+    const moved = draggedPane, target = state.panes.findIndex(p => p.id === pane.id);
+    draggedPane = null;
+    movePane(moved, side(e) === "before" ? target : target + 1);
+    focusPane(moved, ".grip");
+  });
+  grip.addEventListener("keydown", e => {
+    if (!e.altKey || !["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const i = state.panes.findIndex(p => p.id === pane.id);
+    const to = e.key === "ArrowLeft" || e.key === "ArrowUp" ? i - 1 : i + 2;
+    if (to < 0 || to > state.panes.length) return;
+    movePane(pane.id, to);
+    focusPane(pane.id, ".grip");
+  });
+}
+
+function gripIcon() {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 12); svg.setAttribute("height", 16); svg.setAttribute("viewBox", "0 0 12 16");
+  for (const [cx, cy] of [[4, 4], [8, 4], [4, 8], [8, 8], [4, 12], [8, 12]]) {
+    const c = document.createElementNS(svgNS, "circle");
+    c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", 1.3); c.setAttribute("fill", "currentColor");
+    svg.append(c);
+  }
+  return svg;
 }
 
 // Drag the handle under a chart to set its height (kept per pane).
@@ -824,12 +923,19 @@ function renderTable(series, pane) {
   const join = !!pane.joinEpochs;
   const rows = tableRows(series, join);
   const runNames = runLabels();
-  const columns = [
-    { key: "epoch", label: "epoch", get: r => r.e },
-    ...(join ? [] : [{ key: "step", label: "step", get: r => r.s }]),
-    ...series.map((s, si) => ({ key: `s${si}:${s.runId}|${s.metric}`, label: `${s.metric} — ${s.runId}`,
-      metric: s.metric, run: runNames[s.runId] ?? s.runId, color: s.color, dash: s.dash, get: r => r.vals[si] })),
-  ];
+
+  // Columns grouped by run (in selection order), metrics in pane order inside
+  // each group. Keys keep the series index (values) and run/metric (identity).
+  const groups = [];
+  for (const id of state.selected) {
+    const cols = pane.metrics.map(m => series.findIndex(s => s.runId === id && s.metric === m)).filter(si => si >= 0)
+      .map(si => ({ key: `${series[si].runId}|${series[si].metric}`, si, metric: series[si].metric, dash: series[si].dash, get: r => r.vals[si] }));
+    if (cols.length) groups.push({ runId: id, label: runNames[id] ?? id, color: slotColor(id), cols });
+  }
+  const indexCols = [{ key: "epoch", label: "epoch", get: r => r.e }, ...(join ? [] : [{ key: "step", label: "step", get: r => r.s }])];
+  const valueCols = groups.flatMap(g => g.cols.map((c, ci) => ({ ...c, group: g, firstInGroup: ci === 0 })));
+  const columns = [...indexCols, ...valueCols];
+
   let sortCol = columns.find(c => c.key === pane.sort.key);
   if (!sortCol) { pane.sort = { key: "epoch", dir: 1 }; sortCol = columns[0]; }
   const dir = pane.sort.dir === -1 ? -1 : 1;
@@ -844,36 +950,61 @@ function renderTable(series, pane) {
 
   const wrap = el("div", { class: "table-block" });
   const rerender = () => { wrap.replaceWith(renderTable(series, pane)); save(); };
-  const join_ = el("label", { class: "table-opt", title: "One row per epoch: each column takes its last value in that epoch (fills the gaps between metrics logged at different steps)" },
-    el("input", { type: "checkbox", ...(join ? { checked: true } : {}), onchange: e => { pane.joinEpochs = e.target.checked; if (join && pane.sort.key === "step") pane.sort = { key: "epoch", dir: 1 }; rerender(); } }),
-    el("span", { text: "Join rows of the same epoch (ignore step)" }));
-  const count = el("span", { class: "table-count", text: `${rows.length} row${rows.length === 1 ? "" : "s"}` });
+  const sortBy = (key, active) => { pane.sort = { key, dir: active ? -dir : 1 }; rerender(); };
+  const keyboard = th => e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } };
+  const arrowFor = key => (key === pane.sort.key ? (dir === 1 ? " ▲" : " ▼") : "");
 
-  const header = el("tr", {}, ...columns.map(col => {
+  const join_ = el("label", { class: "table-opt", title: "One row per epoch: each column takes its last value in that epoch (fills the gaps between metrics logged at different steps)" },
+    el("input", { type: "checkbox", ...(join ? { checked: true } : {}), onchange: e => { pane.joinEpochs = e.target.checked; if (e.target.checked && pane.sort.key === "step") pane.sort = { key: "epoch", dir: 1 }; rerender(); } }),
+    el("span", { text: "Join rows of the same epoch (ignore step)" }));
+  const count = el("span", { class: "table-count", text: `${rows.length} row${rows.length === 1 ? "" : "s"} · ${groups.length} run${groups.length === 1 ? "" : "s"}` });
+
+  // Header row 1: epoch/step (span 2 rows) + one cell per run spanning its metrics
+  const top = el("tr", {});
+  for (const col of indexCols) {
     const active = col.key === pane.sort.key;
-    const arrow = active ? (dir === 1 ? " ▲" : " ▼") : "";
-    const th = el("th", {
-      class: `sortable${active ? " sorted" : ""}`, title: `${col.label} — click to sort`, tabindex: "0",
-      "aria-sort": active ? (dir === 1 ? "ascending" : "descending") : "none",
-      onclick: () => { pane.sort = { key: col.key, dir: active ? -dir : 1 }; rerender(); },
-      onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } },
-    });
-    if (col.metric) {
-      // two lines: metric (with the line key) / run, each truncated on its own
-      th.classList.add("series");
-      th.append(el("div", { class: "th-metric" }, lineKey(col.color, col.dash, 14), el("span", { text: col.metric + arrow })),
-        el("div", { class: "th-run", text: col.run }));
-    } else {
-      th.append(el("span", { text: col.label + arrow }));
-    }
-    return th;
-  }));
-  const body = rows.map(r => el("tr", {}, ...columns.map((col, ci) => {
-    const v = col.get(r);
-    return el("td", { text: ci < (join ? 1 : 2) ? (v ?? "–") : fmtValue(v) });
-  })));
+    const th = el("th", { class: `sortable index${active ? " sorted" : ""}`, rowspan: "2", tabindex: "0", title: `${col.label} — click to sort`,
+      "aria-sort": active ? (dir === 1 ? "ascending" : "descending") : "none", onclick: () => sortBy(col.key, active) },
+      el("span", { text: col.label + arrowFor(col.key) }));
+    th.addEventListener("keydown", keyboard(th));
+    top.append(th);
+  }
+  for (const g of groups) {
+    // clicking a run sorts by its first metric, then by the next one on each click
+    const activeIdx = g.cols.findIndex(c => c.key === pane.sort.key);
+    const th = el("th", { class: `sortable group${activeIdx >= 0 ? " sorted" : ""}`, colspan: String(g.cols.length), tabindex: "0",
+      title: `${g.runId} — click to sort by its metrics`,
+      onclick: () => {
+        if (activeIdx < 0) sortBy(g.cols[0].key, false);
+        else if (dir === 1) sortBy(g.cols[activeIdx].key, true);            // reverse current
+        else sortBy(g.cols[(activeIdx + 1) % g.cols.length].key, false);   // next metric
+      } },
+      el("div", { class: "th-group" }, lineKey(g.color, [], 16), el("span", { text: g.label })));
+    th.addEventListener("keydown", keyboard(th));
+    top.append(th);
+  }
+  // Header row 2: metric names (sortable)
+  const second = el("tr", {});
+  for (const col of valueCols) {
+    const active = col.key === pane.sort.key;
+    const th = el("th", { class: `sortable metric${active ? " sorted" : ""}${col.firstInGroup ? " group-start" : ""}`, tabindex: "0",
+      title: `${col.metric} — ${col.group.runId} — click to sort`, "aria-sort": active ? (dir === 1 ? "ascending" : "descending") : "none",
+      onclick: () => sortBy(col.key, active) },
+      el("div", { class: "th-metric" }, lineKey(cssVar("--ink-2"), col.dash, 14), el("span", { text: col.metric + arrowFor(col.key) })));
+    th.addEventListener("keydown", keyboard(th));
+    second.append(th);
+  }
+
+  const body = rows.map(r => el("tr", {},
+    ...indexCols.map(col => el("td", { class: "index", text: col.get(r) ?? "–" })),
+    ...valueCols.map(col => el("td", { class: col.firstInGroup ? "group-start" : "", text: fmtValue(col.get(r)) }))));
   wrap.append(el("div", { class: "table-bar" }, join_, count),
-    el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, header), el("tbody", {}, ...body))));
+    el("div", { class: "table-wrap" }, el("table", { class: "grouped" }, el("thead", {}, top, second), el("tbody", {}, ...body))));
+  // the 2nd header row sticks right below the 1st (measured once rendered)
+  requestAnimationFrame(() => {
+    const h = top.getBoundingClientRect().height;
+    if (h) second.querySelectorAll("th").forEach(th => { th.style.top = `${h}px`; });
+  });
   return wrap;
 }
 
