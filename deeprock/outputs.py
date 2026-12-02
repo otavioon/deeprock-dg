@@ -6,6 +6,7 @@ the installed Minerva version.
 """
 
 import os
+import re
 import sys
 import traceback
 from contextlib import contextmanager
@@ -14,6 +15,10 @@ from typing import IO, Optional, Union
 
 PathLike = Union[str, os.PathLike]
 
+# ANSI cursor movement / erase-line codes (tqdm uses them to stack nested
+# bars); meaningless in a text log.
+_CURSOR_CODES = re.compile(r"\x1b\[[0-9;]*[ABCDEFGKJ]")
+
 
 class Tee:
     """File-like object that writes to a stream and to a file.
@@ -21,16 +26,64 @@ class Tee:
     Any other attribute (`isatty`, `fileno`, `encoding`, ...) is forwarded to
     the original stream, so libraries such as tqdm/Lightning behave exactly
     as if writing to the terminal.
+
+    Progress bars redraw themselves in place with carriage returns ("\\r"),
+    and Lightning's val/test bars are erased with "\\r<spaces>\\r" when they
+    finish. Written as is, `cat`/`tail`/`less` replay those redraws, so the
+    bars look missing from the log. With `split_carriage_returns=True` (default)
+    the file gets each redraw on its own line and blank erase writes are
+    dropped (as well as ANSI cursor-movement codes); the terminal output is
+    unchanged.
     """
 
-    def __init__(self, stream: IO, path: PathLike, mode: str = "a"):
+    def __init__(
+        self,
+        stream: IO,
+        path: PathLike,
+        mode: str = "a",
+        split_carriage_returns: bool = True,
+    ):
         self.stream = stream
         self.file = open(path, mode, encoding="utf-8", buffering=1)
+        self.split_carriage_returns = split_carriage_returns
+        # True while the file's current line holds a progress bar redraw
+        self._in_progress_line = False
+
+    def _file_text(self, data: str) -> str:
+        if not self.split_carriage_returns:
+            return data
+        data = _CURSOR_CODES.sub("", data).replace("\r\n", "\n")
+        if "\r" not in data:
+            if data and self._in_progress_line:
+                # Regular output after a bar: start it on a new line, as the
+                # terminal would after the bar is erased or finished.
+                self._in_progress_line = False
+                return data if data.startswith("\n") else "\n" + data
+            return data
+
+        out = []
+        segments = data.split("\r")
+        for i, segment in enumerate(segments):
+            if i == 0:
+                # Text before the first "\r" continues the current line
+                if segment:
+                    out.append(segment)
+                    self._in_progress_line = not segment.endswith("\n")
+                continue
+            if not segment.strip():
+                continue  # erase (spaces only) or empty redraw
+            if self._in_progress_line or (out and not out[-1].endswith("\n")):
+                out.append("\n")
+            out.append(segment.rstrip(" "))
+            self._in_progress_line = not segment.endswith("\n")
+        return "".join(out)
 
     def write(self, data: str) -> int:
         self.stream.write(data)
         if not self.file.closed:
-            self.file.write(data)
+            text = self._file_text(data)
+            if text:
+                self.file.write(text)
         return len(data)
 
     def flush(self) -> None:
@@ -40,6 +93,8 @@ class Tee:
 
     def close(self) -> None:
         if not self.file.closed:
+            if self._in_progress_line:
+                self.file.write("\n")
             self.file.close()
 
     def __getattr__(self, name):

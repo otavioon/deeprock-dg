@@ -122,6 +122,13 @@ def build_parser(spec: EvalSpec) -> argparse.ArgumentParser:
         help="Skip completed stages (default depends on the backbone/eval type)",
     )
     parser.add_argument(
+        "--progress-bar-refresh-rate",
+        type=int,
+        default=None,
+        help="Progress bar refresh rate in steps; 0 disables it "
+        "(default depends on the backbone/eval type: regular=disabled, fewshot=50)",
+    )
+    parser.add_argument(
         "--subset_type",
         "--subset-type",
         dest="subset_type",
@@ -215,6 +222,8 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
         for k, v in spec.eval_defaults.get(args.eval_type, {}).items()
         if k not in ("prediction_head", "stages", "skip_completed")
     }
+    if args.progress_bar_refresh_rate is not None:
+        eval_defaults["progress_bar_refresh_rate"] = args.progress_bar_refresh_rate or None
 
     print(f"Arguments: {vars(args)}")
     print(f"The following tasks will be executed (in order): {args.tasks or list(spec.task_images)}")

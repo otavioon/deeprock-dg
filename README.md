@@ -255,6 +255,7 @@ python eval_sfm.py --help
 | `--lr` | Learning rate (default `1e-4`) |
 | `--tasks` | Subset of the script's tasks (`task_images` in the script) |
 | `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
+| `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: off for regular, 50 for fewshot |
 | `--subset_type` | (fewshot) `random`, `binary_tree` |
 | `--vit b\|l` | (SFM) ViT size |
 
