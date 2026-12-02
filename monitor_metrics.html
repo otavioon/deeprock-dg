@@ -136,7 +136,7 @@
 
   /* ---------- toolbar ---------- */
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
-  .toolbar .spacer { flex: 1; }
+  .toolbar .spacer { flex: 1; min-width: 8px; }
   .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
   .seg button { border: 0; background: transparent; height: 26px; padding: 0 10px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-size: 13px; }
   .seg button:hover { color: var(--ink); }
@@ -179,6 +179,25 @@
   .add-metric { height: 28px; border-radius: 999px; font-size: 12.5px; padding: 0 28px 0 10px; border-style: dashed; background-position: right 10px center; max-width: 260px; }
 
   .chart { position: relative; height: 300px; margin-top: 6px; }
+  .pane.wide { grid-column: 1 / -1; }
+  .resize-handle {
+    height: 12px; margin: 0 -4px; cursor: ns-resize; position: relative; touch-action: none; border-radius: 6px;
+  }
+  .resize-handle::after {
+    content: ""; position: absolute; left: 50%; top: 5px; width: 36px; height: 3px; margin-left: -18px;
+    border-radius: 2px; background: var(--axis); opacity: 0.55; transition: opacity 0.15s, background 0.15s;
+  }
+  .resize-handle:hover::after, .resize-handle.dragging::after, .resize-handle:focus-visible::after { opacity: 1; background: var(--accent); }
+  .resize-handle:focus-visible { outline: none; background: var(--hover); }
+  body.resizing { cursor: ns-resize; user-select: none; }
+  .readout {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 34px; padding: 6px 10px; margin-top: 2px;
+    border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px;
+  }
+  .readout-idle { color: var(--ink-3); }
+  .readout-head { color: var(--ink-2); font-variant-numeric: tabular-nums; margin-right: 2px; }
+  .readout-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+  .readout-lab { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
   .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .chart .placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--ink-2); font-size: 13px; padding: 0 24px; }
   .chart .placeholder b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
@@ -264,9 +283,14 @@
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Refresh
       </button>
       <span class="updated" id="updated"><span class="live off"></span><span>Not loaded</span></span>
+      <div class="seg" role="group" aria-label="Hover values" id="hover-mode" title="Where hover values are shown">
+        <button data-hover="tooltip" aria-pressed="true" title="Floating box, pinned away from the pointer">Tooltip</button>
+        <button data-hover="below" aria-pressed="false" title="Values in a strip under each chart (nothing covers the plot)">Below</button>
+        <button data-hover="off" aria-pressed="false" title="Crosshair and markers only">Off</button>
+      </div>
       <span class="spacer"></span>
       <button class="btn ghost" id="copy-link" title="Copy a link to this view (runs and panes)">Copy link</button>
-      <button class="btn ghost" id="theme" title="Theme">Theme: auto</button>
+      <button class="btn ghost icon" id="theme" title="Theme: auto" aria-label="Theme: auto"></button>
       <button class="btn primary" id="add-pane">
         <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 1v10M1 6h10"/></svg>New pane
       </button>
@@ -292,7 +316,8 @@ const state = {
   selected: [],           // run ids, selection order
   slots: {},              // run id -> palette slot (0..7), stable while selected
   data: {},               // run id -> {series: {metric: [[epoch, step, value]]}, mtime}
-  panes: [],              // [{id, metrics: [], log: false, table: false}]
+  panes: [],              // [{id, metrics: [], log, table, wide, height}]
+  hover: "tooltip",       // hover readout: "tooltip" | "below" | "off"
   xMode: "epoch",
   refresh: 15,
   theme: "auto",
@@ -305,16 +330,19 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved) {
-      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme"]) if (k in saved) state[k] = saved[k];
+      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover"]) if (k in saved) state[k] = saved[k];
       paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
     }
   } catch (e) { /* storage unavailable */ }
-  if (!state.panes.length) state.panes = [{ id: paneSeq++, metrics: [], log: false, table: false }];
+  if (!state.panes.length) state.panes = [newPane()];
 }
+const DEFAULT_HEIGHT = 300, EXPANDED_HEIGHT = 560, MIN_HEIGHT = 180, MAX_HEIGHT = 1400;
+function newPane() { return { id: paneSeq++, metrics: [], log: false, table: false, wide: false, height: DEFAULT_HEIGHT }; }
+
 function save() {
   try {
-    const { selected, slots, panes, xMode, refresh, theme } = state;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme }));
+    const { selected, slots, panes, xMode, refresh, theme, hover } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover }));
   } catch (e) { /* ignore */ }
 }
 
@@ -532,7 +560,8 @@ function renderUpdated(error) {
   let text;
   if (error) text = `Error: ${error}`;
   else if (!state.lastUpdate) text = "Loading…";
-  else text = `Updated ${new Date(state.lastUpdate).toLocaleTimeString()}` + (state.refresh > 0 ? ` · every ${state.refresh}s` : " · auto-refresh off");
+  else text = `Updated ${new Date(state.lastUpdate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+  box.title = error ? "" : (state.refresh > 0 ? `Auto-refresh every ${state.refresh}s` : "Auto-refresh off");
   box.replaceChildren(live, el("span", { text }));
 }
 
@@ -640,6 +669,11 @@ function renderPane(pane, metrics) {
   const chart = el("div", { class: "chart", id: `chart-${pane.id}` },
     el("canvas", { role: "img", "aria-label": `${title} over ${state.xMode}` }),
     el("div", { class: "tooltip", "aria-hidden": "true" }));
+  chart.style.height = `${pane.height || DEFAULT_HEIGHT}px`;
+  const handle = el("div", { class: "resize-handle", role: "separator", "aria-orientation": "horizontal",
+    "aria-label": "Resize chart height", tabindex: "0", title: "Drag to resize (double-click to reset)" });
+  attachResize(handle, chart, pane);
+  const readout = state.hover === "below" ? el("div", { class: "readout", id: `readout-${pane.id}` }, readoutIdle()) : null;
 
   const legend = el("div", { class: "legend" });
   const runsShown = [...new Set(series.map(s => s.runId))];
@@ -662,11 +696,63 @@ function renderPane(pane, metrics) {
       el("div", { class: "pane-actions" },
         el("button", { class: "toggle", "aria-pressed": String(pane.log), title: "Logarithmic y axis", onclick: () => { pane.log = !pane.log; save(); renderPanes(); }, text: "Log y" }),
         el("button", { class: "toggle", "aria-pressed": String(pane.table), title: "Show the values as a table", onclick: () => { pane.table = !pane.table; save(); renderPanes(); }, text: "Table" }),
+        el("button", { class: "btn ghost icon", title: pane.wide ? "Collapse pane" : "Expand pane (full width, taller)",
+          "aria-label": pane.wide ? "Collapse pane" : "Expand pane", "aria-pressed": String(!!pane.wide), onclick: () => toggleExpand(pane) }, expandIcon(pane.wide)),
         el("button", { class: "btn ghost icon", title: "Remove pane", "aria-label": "Remove pane", onclick: () => removePane(pane.id) }, xIcon()))),
-    chips, chart, legend);
+    chips, chart, handle, readout, legend);
+  if (pane.wide) card.classList.add("wide");
   if (pane.table && series.length) card.append(renderTable(series));
   return card;
 }
+
+function toggleExpand(pane) {
+  pane.wide = !pane.wide;
+  if (pane.wide && (pane.height || DEFAULT_HEIGHT) < EXPANDED_HEIGHT) pane.height = EXPANDED_HEIGHT;
+  else if (!pane.wide && pane.height === EXPANDED_HEIGHT) pane.height = DEFAULT_HEIGHT;
+  save(); renderPanes();
+  const card = document.getElementById(`chart-${pane.id}`)?.closest(".pane");
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Drag the handle under a chart to set its height (kept per pane).
+function attachResize(handle, chart, pane) {
+  let startY = 0, startH = 0, frame = 0;
+  const setHeight = h => {
+    pane.height = Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, h)));
+    chart.style.height = `${pane.height}px`;
+    cancelAnimationFrame(frame); frame = requestAnimationFrame(() => drawPane(pane));
+  };
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault(); handle.setPointerCapture(e.pointerId);
+    startY = e.clientY; startH = chart.getBoundingClientRect().height;
+    handle.classList.add("dragging"); document.body.classList.add("resizing");
+  });
+  handle.addEventListener("pointermove", e => { if (handle.hasPointerCapture(e.pointerId)) setHeight(startH + e.clientY - startY); });
+  const end = e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    handle.releasePointerCapture(e.pointerId); handle.classList.remove("dragging"); document.body.classList.remove("resizing");
+    save();
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("dblclick", () => { setHeight(pane.wide ? EXPANDED_HEIGHT : DEFAULT_HEIGHT); save(); });
+  handle.addEventListener("keydown", e => {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); setHeight((pane.height || DEFAULT_HEIGHT) + (e.key === "ArrowDown" ? 40 : -40)); save(); }
+  });
+}
+
+function expandIcon(expanded) {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 14); svg.setAttribute("height", 14); svg.setAttribute("viewBox", "0 0 14 14");
+  const p = document.createElementNS(svgNS, "path");
+  p.setAttribute("d", expanded ? "M5.5 1.5v4h-4M8.5 12.5v-4h4M5.5 5.5L1 1M8.5 8.5L13 13" : "M9 1.5h3.5V5M5 12.5H1.5V9M12.5 1.5L8 6M1.5 12.5L6 8");
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1.5");
+  p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+  svg.append(p);
+  return svg;
+}
+
+function readoutIdle() { return el("span", { class: "readout-idle", text: "Hover the chart to read the values here" }); }
 
 function xIcon() {
   const svg = document.createElementNS(svgNS, "svg");
@@ -694,7 +780,7 @@ function renderTable(series) {
 }
 
 function addPane() {
-  state.panes.push({ id: paneSeq++, metrics: [], log: false, table: false });
+  state.panes.push(newPane());
   save(); renderPanes();
   const last = $("#panes").children[state.panes.length - 1];
   if (last) last.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -901,7 +987,20 @@ function drawPane(pane) {
       if (hit && !head) head = hit;
       rows.push({ s, p: hit });
     }
-    tooltip.replaceChildren(el("div", { class: "tt-head", text: head ? (state.xMode === "epoch" ? `Epoch ${head.e} (step ${head.s})` : `Step ${head.s} (epoch ${head.e})`) : "" }));
+    const headText = head ? (state.xMode === "epoch" ? `Epoch ${head.e} (step ${head.s})` : `Step ${head.s} (epoch ${head.e})`) : "";
+    const readout = document.getElementById(`readout-${pane.id}`);
+
+    if (state.hover === "below" && readout) {
+      // values in a strip under the chart: nothing covers the plot
+      readout.replaceChildren(el("span", { class: "readout-head", text: headText }),
+        ...rows.map(({ s, p }) => el("span", { class: "readout-item", title: `${s.label}${p && head && p.s !== head.s ? ` · step ${p.s}` : ""}` },
+          lineKey(s.color, s.dash, 14), el("span", { class: "tt-val", text: p ? fmtValue(p.y) : "–" }),
+          el("span", { class: "readout-lab", text: s.label }))));
+      return;
+    }
+    if (state.hover !== "tooltip") return;   // "off": crosshair and markers only
+
+    tooltip.replaceChildren(el("div", { class: "tt-head", text: headText }));
     for (const { s, p } of rows) {
       const extra = p && head && p.s !== head.s ? ` · step ${p.s}` : "";
       tooltip.append(el("div", { class: "tt-row" }, lineKey(s.color, s.dash, 16),
@@ -909,13 +1008,18 @@ function drawPane(pane) {
         el("span", { class: "tt-lab", title: s.label }, document.createTextNode(s.label), el("span", { class: "tt-step", text: extra }))));
     }
     tooltip.classList.add("show");
-    const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
-    let left = X(best) + 14;
-    if (left + tw > W) left = X(best) - tw - 14;
-    tooltip.style.left = `${Math.max(0, left)}px`;
-    tooltip.style.top = `${Math.min(Math.max(0, py - th / 2), H - th)}px`;
+    // Pinned to the top corner of the plot opposite the pointer, so it never
+    // covers the part of the chart being read.
+    const tw = tooltip.offsetWidth;
+    const left = X(best) > m.left + pw / 2 ? m.left + 8 : m.left + pw - tw - 8;
+    tooltip.style.left = `${Math.max(0, Math.min(left, W - tw))}px`;
+    tooltip.style.top = `${m.top + 4}px`;
   };
-  const hide = () => { tooltip.classList.remove("show"); draw(null); };
+  const hide = () => {
+    tooltip.classList.remove("show"); draw(null);
+    const readout = document.getElementById(`readout-${pane.id}`);
+    if (readout) readout.replaceChildren(readoutIdle());
+  };
   canvas.onpointerleave = hide;
 }
 
@@ -925,7 +1029,21 @@ function drawPane(pane) {
 function applyTheme() {
   if (state.theme === "auto") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", state.theme);
-  $("#theme").textContent = `Theme: ${state.theme}`;
+  const label = `Theme: ${state.theme} (click to change)`;
+  const btn = $("#theme");
+  btn.title = label; btn.setAttribute("aria-label", label);
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 16); svg.setAttribute("height", 16); svg.setAttribute("viewBox", "0 0 16 16");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "1.5"); path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("d", {
+    auto: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 2v12",                                   // half circle
+    light: "M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1",
+    dark: "M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z",
+  }[state.theme] || "");
+  if (state.theme === "auto") { const fill = document.createElementNS(svgNS, "path"); fill.setAttribute("d", "M8 2a6 6 0 0 1 0 12z"); fill.setAttribute("fill", "currentColor"); svg.append(fill); }
+  svg.append(path);
+  btn.replaceChildren(svg);
 }
 
 // A view can be given in the URL (also what "Copy link" produces):
@@ -938,7 +1056,7 @@ function loadFromUrl() {
     runs.slice(0, MAX_RUNS).forEach((id, i) => { state.selected.push(id); state.slots[id] = i; });
   }
   const panes = q.getAll("pane");
-  if (panes.length) state.panes = panes.map(p => ({ id: paneSeq++, metrics: p.split(",").filter(Boolean), log: false, table: false }));
+  if (panes.length) state.panes = panes.map(p => ({ ...newPane(), metrics: p.split(",").filter(Boolean) }));
   if (["epoch", "step"].includes(q.get("x"))) state.xMode = q.get("x");
   if (runs.length || panes.length) save();
 }
@@ -955,11 +1073,18 @@ function init() {
   loadFromUrl();
   applyTheme();
   $("#refresh").value = String(state.refresh);
-  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.x === state.xMode)));
-
-  document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  const xButtons = document.querySelectorAll(".seg button[data-x]");
+  xButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.x === state.xMode)));
+  xButtons.forEach(b => b.addEventListener("click", () => {
     state.xMode = b.dataset.x; save();
-    document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    xButtons.forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    renderPanes();
+  }));
+  const hoverButtons = document.querySelectorAll(".seg button[data-hover]");
+  hoverButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hover === state.hover)));
+  hoverButtons.forEach(b => b.addEventListener("click", () => {
+    state.hover = b.dataset.hover; save();
+    hoverButtons.forEach(o => o.setAttribute("aria-pressed", String(o === b)));
     renderPanes();
   }));
   $("#refresh").addEventListener("change", e => { state.refresh = +e.target.value; save(); schedule(); });

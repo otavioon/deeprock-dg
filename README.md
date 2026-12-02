@@ -399,7 +399,13 @@ ssh -L 8050:localhost:8050 <node>
   = run, dash = metric). Use **New pane** to watch other metrics of the same
   runs. Each pane can also switch to a log-scale y axis or a table view.
 - **X axis:** `epoch (step)`, or `step`. Hover for a crosshair with the values
-  of every series.
+  of every series. The **Tooltip / Below / Off** switch chooses where these
+  values appear: a box pinned to the chart corner away from the pointer, a
+  strip under each chart (nothing covers the plot), or nowhere (crosshair and
+  markers only).
+- **Pane size:** the expand button makes a pane full width and taller. The grip
+  under each chart resizes its height (drag, or arrow keys; double-click
+  resets it). Sizes are remembered.
 - **Refresh:** the **Refresh** button re-reads the `metrics.csv` files now,
   and auto-refresh can run every 5 s to 1 min. Empty cells (Lightning writes
   partial rows), `NaN` and non-numeric values are ignored.
