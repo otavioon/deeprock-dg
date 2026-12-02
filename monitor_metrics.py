@@ -72,35 +72,90 @@ class MetricsStore:
         except ValueError:
             return str(path)
 
+    EVALS = ("best_train", "best_val", "last")
+
+    @staticmethod
+    def _mtime(path: Path) -> Optional[float]:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return None
+
+    @staticmethod
+    def _stamp(path: Path) -> Optional[str]:
+        """Text of a stage marker file (benchmark() writes a timestamp)."""
+        try:
+            return path.read_text(encoding="utf-8").strip()[:40] or None
+        except OSError:
+            return None
+
+    @staticmethod
+    def _planned(run_dir: Path) -> Dict[str, Optional[int]]:
+        """Planned epochs/steps from run_info.yaml ("loop" section), without a YAML dependency."""
+        import re
+        out: Dict[str, Optional[int]] = {"planned_epochs": None, "planned_steps": None}
+        try:
+            text = (run_dir / "run_info.yaml").read_text(encoding="utf-8")
+        except OSError:
+            return out
+        for key, pattern in (("planned_epochs", r"^\s+(?:epochs_planned|max_epochs):\s*(\d+)\s*$"),
+                             ("planned_steps", r"^\s+total_training_steps:\s*(\d+)\s*$")):
+            m = re.search(pattern, text, re.M)
+            if m:
+                out[key] = int(m.group(1))
+        return out
+
+    def _run_info(self, root: Path, run_dir: Path) -> dict:
+        """Lifecycle of a run, from its files (same rules as check_status.py):
+        not_started, training, trained (TRAIN_DONE), evaluating (some
+        evaluate/<ckpt>/metrics.csv, no EVALUATE_DONE), evaluated (EVALUATE_DONE)."""
+        metrics_file = run_dir / "train" / "metrics.csv"
+        metrics_mtime = self._mtime(metrics_file)
+        evaluated = [e for e in self.EVALS if (run_dir / "evaluate" / e / "metrics.csv").exists()]
+        eval_mtimes = [m for m in (self._mtime(run_dir / "evaluate" / e / "metrics.csv") for e in evaluated) if m]
+        if (run_dir / "EVALUATE_DONE").exists():
+            status = "evaluated"
+        elif (run_dir / "TRAIN_DONE").exists():
+            status = "evaluating" if evaluated else "trained"
+        elif metrics_mtime is not None or (run_dir / "TRAIN_START").exists():
+            status = "training"
+        else:
+            status = "not_started"
+        # last activity: metrics (per epoch) and stdout/stderr copies (progress bar)
+        activity = [m for m in [metrics_mtime, self._mtime(run_dir / "TRAIN_START"),
+                                *[self._mtime(p) for p in (run_dir / "outputs").glob("*.log")]] if m]
+        return {
+            "id": self._display(run_dir),
+            "root": self._display(root),
+            "name": str(run_dir.relative_to(root)),
+            "status": status,
+            "mtime": metrics_mtime or (max(activity) if activity else self._mtime(run_dir) or 0),
+            "activity_mtime": max(activity) if activity else None,
+            "train_started": self._stamp(run_dir / "TRAIN_START"),
+            "train_done": self._stamp(run_dir / "TRAIN_DONE"),
+            "evaluate_done": self._stamp(run_dir / "EVALUATE_DONE"),
+            "evaluated": evaluated,
+            # an evaluation older than the training it should evaluate (check_status.py "anomaly")
+            "anomaly": bool(eval_mtimes and metrics_mtime and metrics_mtime > max(eval_mtimes)),
+            **self._planned(run_dir),
+        }
+
     def scan(self) -> List[dict]:
         runs = []
         found: Dict[str, Path] = {}
         for root in list(self.roots):
-            for metrics_file in sorted(root.rglob("train/metrics.csv")):
-                run_dir = metrics_file.parent.parent
+            # runs with metrics, and runs that started but have not logged yet
+            candidates = {p.parent.parent for p in root.rglob("train/metrics.csv")}
+            candidates |= {p.parent for p in root.rglob("TRAIN_START")}
+            for run_dir in sorted(candidates):
                 run_id = self._display(run_dir)
                 if run_id in found:
                     continue
                 found[run_id] = run_dir
                 try:
-                    stat = metrics_file.stat()
+                    runs.append(self._run_info(root, run_dir))
                 except OSError:
                     continue
-                if (run_dir / "EVALUATE_DONE").exists():
-                    status = "evaluated"
-                elif (run_dir / "TRAIN_DONE").exists():
-                    status = "trained"
-                else:
-                    status = "training"
-                runs.append(
-                    {
-                        "id": run_id,
-                        "root": self._display(root),
-                        "name": str(run_dir.relative_to(root)),
-                        "status": status,
-                        "mtime": stat.st_mtime,
-                    }
-                )
         with self.lock:
             self.runs = found
         return runs

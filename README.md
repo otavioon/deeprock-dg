@@ -416,7 +416,8 @@ ssh -L 8050:localhost:8050 <node>
 - **Runs:** pick up to 16 runs in the sidebar. Runs 1–8 each get their own
   hue; runs 9–16 get darker shades of the same hues. Each run keeps its color
   while selected. The sidebar also shows each run's status (training /
-  trained / evaluated) and when its metrics were last updated. The filter is
+  stalled? / trained / evaluating / evaluated; see the leaderboard) and when it
+  last wrote anything. The filter is
   case-insensitive and matches anywhere in the run path. It accepts wildcards
   (`*` any text, `?` one character, e.g. `sfm*pretrain*`) and regular
   expressions (e.g. `rsc|erm_default`, `lr0[1-3]`): a run is shown when
@@ -455,6 +456,22 @@ ssh -L 8050:localhost:8050 <node>
     val_loss** (default), **last epoch**, **min train_loss**, or a custom
     **min/max of any metric** (*+ Custom criterion…*; custom ones are kept
     and can be removed).
+  - **Run state:** the **status** and **current epoch** columns show
+    whether a run is still going.
+    - **status** follows the stage files of `benchmark()`:
+      - *training*: `TRAIN_START` or `train/metrics.csv` exists;
+      - *trained*: `TRAIN_DONE`;
+      - *evaluating*: some `evaluate/<ckpt>/metrics.csv`, no `EVALUATE_DONE`;
+      - *evaluated*: `EVALUATE_DONE`;
+      - *stalled?*: training, but nothing written to `metrics.csv` or the
+        `outputs/*.log` copies for longer than a threshold (⚙, default 30 min).
+    - **⚠** marks an evaluation that is older than its training metrics (as
+      in `check_status.py`). Hover a status for start/finish times and the
+      evaluated checkpoints.
+    - **current epoch** is the latest epoch logged, shown as `6 / 99` when
+      `run_info.yaml` gives the planned epochs (both 0-based).
+    - **updated** is the time since the run last wrote anything.
+    - **picked epoch/step** are the epoch and step the criterion chose.
   - **Columns:** choose the metric columns; the criterion's metric is always
     shown and tinted. Click a header to sort (empty values last), and drag a
     header's right edge to resize (double-click resets).

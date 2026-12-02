@@ -149,7 +149,16 @@
   .status { display: inline-flex; align-items: center; gap: 4px; }
   .status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   .status.training .dot { animation: pulse 1.6s ease-in-out infinite; }
-  .status.trained .dot, .status.evaluated .dot { background: var(--good); }
+  .status.trained .dot, .status.evaluated .dot, .status.evaluating .dot { background: var(--good); }
+  .status.evaluating .dot { animation: pulse 1.6s ease-in-out infinite; }
+  .status.stalled .dot { background: #f18a59; }
+  .status.stalled { color: var(--ink); font-weight: 600; }
+  .status.not_started .dot, .status.unknown .dot { background: var(--axis); }
+  .status.anomaly { color: var(--ink); }
+  .board-table td.status-cell, .board-table th.left { text-align: left; }
+  .board-table td.stale { color: var(--ink); font-weight: 600; }
+  .input.num { width: 72px; flex: none; height: 28px; }
+  .setting:has(.input.num) { flex-wrap: wrap; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
   .empty-side { color: var(--ink-2); font-size: 13px; padding: 12px 8px; }
 
@@ -413,6 +422,8 @@
             <select class="select" data-setting="maxRuns"><option value="8">8 (one color each)</option><option value="16">16 (runs 9-16 in darker shades)</option></select></label>
           <label class="setting"><input type="checkbox" data-setting="expandedFirst"><span>Expanded panes first</span></label>
           <label class="setting"><input type="checkbox" data-setting="lossRightAxis"><span>Loss metrics on a right y-axis (when mixed with other metrics)</span></label>
+          <label class="setting"><span>Training runs with no new output for</span>
+            <input class="input num" type="number" min="1" step="1" data-setting="stallMinutes" aria-label="Minutes"><span>min are shown as <b>stalled?</b></span></label>
           <div class="settings-actions">
             <button class="btn" type="button" id="settings-save" title="Store these settings on the server, as the default for every browser">Save as default</button>
             <button class="btn ghost" type="button" id="settings-load" title="Load the default settings stored on the server">Load defaults</button>
@@ -443,6 +454,7 @@ const DEFAULT_SETTINGS = {
   maxRuns: 16,            // 8 (one hue per run) or 16 (runs 9-16: darker shades of the same hues)
   expandedFirst: true,    // expanded panes are placed first
   lossRightAxis: true,    // "*loss*" metrics on a right y-axis when mixed with other metrics
+  stallMinutes: 30,       // a training run with no write (metrics/logs) for longer is shown as "stalled?"
 };
 // Leaderboard settings: which runs, which epoch of each run (criterion), which columns
 function newBoard() {
@@ -690,11 +702,9 @@ function renderSidebar() {
       path.setAttribute("stroke", "#fff"); path.setAttribute("stroke-width", "1.8"); path.setAttribute("stroke-linecap", "round");
       check.append(path); key.append(check);
     }
-    const age = state.serverTime ? ago(state.serverTime - run.mtime) : "";
-    const statusLabel = { training: "training", trained: "trained", evaluated: "evaluated" }[run.status] || run.status;
-    const meta = el("div", { class: "meta" },
-      el("span", { class: `status ${run.status}` }, el("span", { class: "dot" }), el("span", { text: statusLabel })),
-      el("span", { text: `updated ${age}` }));
+    const activity = run.activity_mtime || run.mtime;
+    const age = state.serverTime && activity ? ago(state.serverTime - activity) : "";
+    const meta = el("div", { class: "meta" }, statusBadge(run), el("span", { text: age ? `updated ${age}` : "" }));
     const disabled = !sel && full;
     nodes.push(el("div", {
       class: `run${sel ? " selected" : ""}${disabled ? " disabled" : ""}`, role: "option", "aria-selected": String(sel),
@@ -705,6 +715,32 @@ function renderSidebar() {
   }
   list.replaceChildren(...nodes);
   list.scrollTop = scroll;
+}
+
+// Lifecycle of a run (server: not_started, training, trained, evaluating,
+// evaluated) plus "stalled?": training but no new output (metrics.csv or the
+// stdout/stderr copies) for longer than the stall setting.
+const STATUS_LABELS = { not_started: "not started", training: "training", stalled: "stalled?", trained: "trained",
+                        evaluating: "evaluating", evaluated: "evaluated", unknown: "–" };
+const STATUS_ORDER = { training: 0, stalled: 1, evaluating: 2, trained: 3, evaluated: 4, not_started: 5, unknown: 9 };
+function runStatus(run) {
+  if (!run) return { key: "unknown", label: "–", order: 9, title: "", idle: null };
+  let key = run.status || "unknown";
+  const idle = state.serverTime && run.activity_mtime ? Math.max(0, state.serverTime - run.activity_mtime) : null;
+  if (key === "training" && idle != null && idle > state.settings.stallMinutes * 60) key = "stalled";
+  const details = [`status: ${STATUS_LABELS[key] || key}`];
+  if (idle != null) details.push(`last output: ${ago(idle)}`);
+  if (run.train_started) details.push(`training started: ${run.train_started}`);
+  if (run.train_done) details.push(`training finished: ${run.train_done}`);
+  if (run.evaluated?.length) details.push(`evaluated checkpoints: ${run.evaluated.join(", ")}`);
+  if (run.evaluate_done) details.push(`evaluation finished: ${run.evaluate_done}`);
+  if (key === "stalled") details.push(`no new output for more than ${state.settings.stallMinutes} min: crashed or stuck?`);
+  if (run.anomaly) details.push("⚠ an evaluation is older than the training metrics (re-evaluate?)");
+  return { key, label: (STATUS_LABELS[key] || key) + (run.anomaly ? " ⚠" : ""), order: STATUS_ORDER[key] ?? 9, title: details.join("\n"), idle };
+}
+function statusBadge(run) {
+  const st = runStatus(run);
+  return el("span", { class: `status ${st.key}${run?.anomaly ? " anomaly" : ""}`, title: st.title }, el("span", { class: "dot" }), el("span", { text: st.label }));
 }
 
 // Run name with line-break opportunities after each "/" (text nodes only)
@@ -1700,10 +1736,16 @@ function renderBoard() {
   const parts = ids.map(id => id.split("/"));
   let common = 0;
   if (parts.length > 1) while (parts.every(p => p.length > common + 1 && p[common] === parts[0][common])) common++;
+  const runsById = new Map(state.runs.map(r => [r.id, r]));
   let rows = ids.map(id => {
     const data = state.data[id];
-    const chosen = data ? pickRow(epochRows(data), b.criterion) : null;
-    return { id, label: id.split("/").slice(common).join("/") || id, loaded: !!data, chosen,
+    const epochs = data ? epochRows(data) : [];
+    const chosen = data ? pickRow(epochs, b.criterion) : null;
+    const run = runsById.get(id);
+    const st = runStatus(run);
+    return { id, run, st, label: id.split("/").slice(common).join("/") || id, loaded: !!data, chosen,
+      current: epochs.length ? epochs[epochs.length - 1].e : null,
+      planned: run?.planned_epochs ?? null,
       vals: Object.fromEntries(metricCols.map(m => [m, chosen?.vals[m]])) };
   });
   const hidden = b.hideEmpty ? rows.filter(r => r.loaded && !r.chosen).length : 0;
@@ -1719,8 +1761,11 @@ function renderBoard() {
   const columns = [
     { key: "#rank", label: "#", fixed: true, width: 44 },
     { key: "#run", label: "run", width: 340, get: r => r.label, text: true },
-    { key: "#epoch", label: "epoch", width: 70, get: r => r.chosen?.e },
-    { key: "#step", label: "step", width: 80, get: r => r.chosen?.s },
+    { key: "#status", label: "status", width: 120, get: r => r.st.order },
+    { key: "#current", label: "current epoch", width: 110, get: r => r.current },
+    { key: "#updated", label: "updated", width: 100, get: r => r.st.idle },
+    { key: "#epoch", label: "picked epoch", width: 100, get: r => r.chosen?.e },
+    { key: "#step", label: "picked step", width: 95, get: r => r.chosen?.s },
     ...metricCols.map(m => ({ key: m, label: m, metric: m, width: 130, get: r => r.vals[m], crit: m === crit.metric })),
   ];
   let sort = b.sort && columns.some(c => c.key === b.sort.key && !c.fixed) ? b.sort
@@ -1792,7 +1837,7 @@ function renderBoard() {
     const col = el("col", {}); col.style.width = `${b.widths[c.key] || c.width}px`; return col; }));
   const head = el("tr", {}, ...columns.map((c, ci) => {
     const active = c.key === sort.key;
-    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}`,
+    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.key === "#status" ? " left" : ""}`,
       title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort, drag the edge to resize`,
       "aria-sort": active ? (sort.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
       el("span", { class: "th-label", text: c.label + (active ? (sort.dir === 1 ? " ▲" : " ▼") : "") }));
@@ -1812,6 +1857,12 @@ function renderBoard() {
       sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: r.label }));
     return el("tr", { class: r.chosen ? "" : "empty" },
       el("td", { class: "rank", text: r.chosen ? String(i + 1) : "–" }), runCell,
+      el("td", { class: "status-cell", title: r.st.title }, statusBadge(r.run)),
+      el("td", { title: r.planned
+          ? `latest epoch logged: ${r.current ?? "–"} (epochs count from 0; the last planned epoch is ${r.planned - 1}, i.e. ${r.planned} epochs, from run_info.yaml)`
+          : "latest epoch logged in metrics.csv (counting from 0)",
+        text: r.loaded ? (r.current == null ? "–" : r.planned ? `${r.current} / ${r.planned - 1}` : String(r.current)) : "…" }),
+      el("td", { class: r.st.key === "stalled" ? "stale" : "", text: r.st.idle == null ? "–" : ago(r.st.idle) }),
       el("td", { text: r.loaded ? (r.chosen?.e ?? "–") : "…" }), el("td", { text: r.loaded ? (r.chosen?.s ?? "–") : "…" }),
       ...metricCols.map(m => el("td", { class: `${m === crit.metric ? "crit" : ""}${best[m] != null && r.vals[m] === best[m] ? " best" : ""}`,
         title: best[m] != null && r.vals[m] === best[m] ? `best ${m} (${lowerIsBetter(m) ? "lowest" : "highest"})` : null,
@@ -1891,7 +1942,7 @@ function applySettings(settings, message) {
   for (const id of state.selected) if (state.slots[id] >= maxRuns()) {
     const used = new Set(Object.values(state.slots)); let slot = 0; while (used.has(slot)) slot++; state.slots[id] = slot;
   }
-  save(); syncSettingsMenu(); renderSidebar(); renderPanes();
+  save(); syncSettingsMenu(); renderSidebar(); renderPanes(); renderBoard();
   if (message) settingsMessage(message);
 }
 async function loadServerSettings(explicit) {
@@ -1910,7 +1961,9 @@ function initSettingsMenu() {
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { setOpen(false); btn.focus(); } });
   menu.querySelectorAll("[data-setting]").forEach(input => input.addEventListener("change", () => {
     const key = input.dataset.setting;
-    applySettings({ ...state.settings, [key]: input.type === "checkbox" ? input.checked : Number(input.value) });
+    let value = input.type === "checkbox" ? input.checked : Number(input.value);
+    if (key === "stallMinutes") value = Math.max(1, Math.round(value) || DEFAULT_SETTINGS.stallMinutes);
+    applySettings({ ...state.settings, [key]: value });
   }));
   $("#settings-save").addEventListener("click", async () => {
     try { await apiPost("api/settings", { settings: state.settings }); settingsMessage("Saved as the default for every browser"); }
