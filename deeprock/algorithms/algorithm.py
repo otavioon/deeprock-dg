@@ -123,6 +123,9 @@ class Algorithm(L.LightningModule):
     def test_step(self, batch, batch_idx: int):
         return self.model._single_step(batch, batch_idx, step_name="test")
 
+    def on_train_epoch_start(self):
+        self.model.on_train_epoch_start()
+
     def on_train_epoch_end(self):
         self.model.on_train_epoch_end()
 

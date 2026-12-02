@@ -26,8 +26,8 @@ from deeprock.model import DeepRockModel
 from deeprock.algorithms import Algorithm, ERM, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.outputs import output_log_paths, using_redirected_outputs
-from deeprock.metadata import build_run_info
-from deeprock.callbacks import DeviceStatsCSVMonitor
+from deeprock.metadata import build_run_info, update_run_info
+from deeprock.callbacks import DeviceStatsCSVMonitor, LoggedBatchSizeFinder, ReduceLROnPlateauCallback
 from deeprock.loggers import MergingCSVLogger
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
@@ -43,7 +43,10 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
         ChannelIdentificationTask,
         {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
+    # Training split augmented (amplitude scaling + Gaussian blur, p=0.5 each)
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
+    # Same data, no augmentation
+    "facies:aicrowd_seamai_original": (FaciesTask, {"dataset": "aicrowd_seamai_original"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
     "seismic_attribute_computation:F3:envelope": (
@@ -201,6 +204,10 @@ def benchmark(
     run_metadata: Optional[Dict[str, Any]] = None,
     device_stats_every_n_steps: Optional[int] = 50,
     test_during_validation: Optional[bool] = None,
+    batch_size_finder: bool = False,
+    batch_size_finder_kwargs: Optional[Dict[str, Any]] = None,
+    reduce_lr_on_plateau: bool = False,
+    reduce_lr_on_plateau_kwargs: Optional[Dict[str, Any]] = None,
 ):
     """Train and/or evaluate `backbone` (+ prediction head) on a DeepRock task.
 
@@ -212,6 +219,20 @@ def benchmark(
         only; checkpoints are still selected by val_loss). None uses the task
         default (`DeepRockTask.test_during_validation`: True for
         facies:aicrowd_seamai, False otherwise).
+    batch_size_finder : bool, default False
+        Before training, search the largest training batch size that fits in
+        memory (Lightning's BatchSizeFinder, starting from the configured batch
+        size; see `deeprock.callbacks.LoggedBatchSizeFinder`). The search is
+        printed on screen and saved to run_info.yaml (`batch_size_finder`).
+        `batch_size_finder_kwargs`: mode ("power"|"binsearch"),
+        steps_per_trial, max_trials, init_val, max_batch_size.
+        Skipped with more than one device.
+    reduce_lr_on_plateau : bool, default False
+        Multiply the learning rates by `factor` when `val_loss` has not
+        improved for `patience` validations (`deeprock.callbacks.ReduceLROnPlateauCallback`).
+        `reduce_lr_on_plateau_kwargs`: monitor, mode, factor (0.5), patience
+        (5), threshold, threshold_mode, cooldown, min_lr (1e-7). The learning
+        rates are logged as lr/backbone and lr/head; reductions go to run_info.yaml.
     device_stats_every_n_steps : int, optional
         Log device (GPU memory/utilization, CPU) stats every N training steps
         and validation batches to `<logs_dir>/<task>/<execution_id>/device_stats/metrics.csv`
@@ -435,12 +456,16 @@ def benchmark(
                         fast_mode=fast_mode,
                         enforce_interpolation=enforce_interpolation,
                         test_during_validation=test_during_validation,
+                        batch_size_finder=batch_size_finder,
+                        batch_size_finder_kwargs=batch_size_finder_kwargs or {},
+                        reduce_lr_on_plateau=reduce_lr_on_plateau,
+                        reduce_lr_on_plateau_kwargs=reduce_lr_on_plateau_kwargs or {},
                     ),
                     extra=run_metadata,
                 )
 
                 with mark_done(train_done_file):
-                    train(
+                    train_summary = train(
                         logs_dir=logs_dir,
                         epochs=epochs,
                         max_steps=max_steps,
@@ -455,7 +480,13 @@ def benchmark(
                         ckpt_dir=ckpt_dir,
                         fast_mode=fast_mode,
                         device_stats_every_n_steps=device_stats_every_n_steps,
+                        batch_size_finder=batch_size_finder,
+                        batch_size_finder_kwargs=batch_size_finder_kwargs,
+                        reduce_lr_on_plateau=reduce_lr_on_plateau,
+                        reduce_lr_on_plateau_kwargs=reduce_lr_on_plateau_kwargs,
                     )
+                    # Values only known after training (batch size found, LR reductions)
+                    update_run_info(run_dir / "run_info.yaml", train_summary)
 
         if stages in ["evaluate", "train+evaluate"]:
             if evaluate_done_file.exists() and skip_completed:
@@ -500,7 +531,13 @@ def train(
     ckpt_dir,
     fast_mode=False,
     device_stats_every_n_steps=None,
+    batch_size_finder=False,
+    batch_size_finder_kwargs=None,
+    reduce_lr_on_plateau=False,
+    reduce_lr_on_plateau_kwargs=None,
 ):
+    """Fit the model. Returns a summary (batch size finder / LR scheduler
+    results) that `benchmark()` adds to run_info.yaml."""
 
     # One row per epoch: train, val and val_test (test during validation)
     # metrics of the same epoch share a line in train/metrics.csv
@@ -549,17 +586,49 @@ def train(
         )
         additional_trainer_args["enable_progress_bar"] = False
 
+    plateau_cb = None
+    if reduce_lr_on_plateau:
+        plateau_cb = ReduceLROnPlateauCallback(**(reduce_lr_on_plateau_kwargs or {}))
+        callbacks.append(plateau_cb)
+        getattr(model, "model", model).log_lr = True
+
     trainer = L.Trainer(
         logger=CSVlogger,
         callbacks=callbacks,
         accelerator=accelerator,
         devices=devices,
         precision=precision,  # type: ignore
+        # Temporary files (e.g. the batch size finder's checkpoint) go to the run folder
+        default_root_dir=str(Path(logs_dir) / str(execution_id)),
         **additional_trainer_args,
     )
 
+    datamodule = deeprock_task.datamodule
+    summary: Dict[str, Any] = {}
+    bsf_cb = None
+    if batch_size_finder:
+        if trainer.world_size > 1:
+            print("Batch size finder skipped: not supported with more than one device.")
+            summary["batch_size_finder"] = {"enabled": False, "reason": "multiple devices"}
+        else:
+            bsf_cb = LoggedBatchSizeFinder(**(batch_size_finder_kwargs or {}))
+            trainer.callbacks.insert(0, bsf_cb)
+    else:
+        summary["batch_size_finder"] = {"enabled": False}
+
     # Train + Val
-    trainer.fit(model, deeprock_task.datamodule)
+    trainer.fit(model, datamodule)
+
+    if bsf_cb is not None:
+        summary["batch_size_finder"] = bsf_cb.result
+    summary["batch_size_used"] = {
+        "train": getattr(datamodule, "batch_size", None),
+        "eval": getattr(datamodule, "eval_batch_size", None),
+    }
+    summary["reduce_lr_on_plateau"] = plateau_cb.summary if plateau_cb is not None else {"enabled": False}
+    if plateau_cb is not None and trainer.optimizers:
+        summary["reduce_lr_on_plateau"]["final_lrs"] = [float(g["lr"]) for g in trainer.optimizers[0].param_groups]
+    return summary
 
 
 def evaluate(

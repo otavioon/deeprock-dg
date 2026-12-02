@@ -53,6 +53,10 @@ def parse_args():
     parser.add_argument("--debug", action="store_true", help="Debug mode (only 10 batches per stage)")
     parser.add_argument("--fast-mode", action="store_true", help="Fast mode (single test metric, fewer checkpoints)")
     parser.add_argument("--dry-run", action="store_true", help="Only check model instantiation")
+    parser.add_argument("--batch-size-finder", action=argparse.BooleanOptionalAction, default=True,
+                        help="Search the largest training batch size that fits in memory before training")
+    parser.add_argument("--lr-plateau", action=argparse.BooleanOptionalAction, default=True,
+                        help="ReduceLROnPlateau on val_loss (factor 0.5, patience 5 validations)")
 
     args = parser.parse_args()
     if args.epochs is None and args.max_steps is None:
@@ -96,6 +100,8 @@ def main():
         debug_mode=args.debug,                                  # Limit to 10 batches per stage
         fast_mode=args.fast_mode,                               # Single test metric, fewer checkpoints
         dry_run=args.dry_run,                                   # Only check model instantiation
+        batch_size_finder=args.batch_size_finder,               # Largest batch size that fits (printed + run_info.yaml)
+        reduce_lr_on_plateau=args.lr_plateau,                   # ReduceLROnPlateau on val_loss
     )
 
 

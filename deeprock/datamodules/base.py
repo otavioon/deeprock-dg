@@ -273,6 +273,9 @@ class DeepRockDataModule(L.LightningDataModule):
         # If True, val_dataloader() also returns the test loader while fitting
         # (dataloader_idx=1), see DeepRockTask.test_during_validation.
         self.val_with_test = False
+        # Batch size of every training dataloader built (the batch size finder
+        # reports the sizes it tried from this).
+        self.batch_size_history: List[int] = []
         if self.train_subset_type is not None:
             if self.train_subset_size is None:
                 raise ValueError(
@@ -290,6 +293,7 @@ class DeepRockDataModule(L.LightningDataModule):
 
 
     def train_dataloader(self):
+        self.batch_size_history.append(self.batch_size)
         dataloader = DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
@@ -370,12 +374,19 @@ class DeepRockDataModule(L.LightningDataModule):
             if self.partition is not None
             else dataset_config["partition"]
         )
+        # Optional keys: "folder" (data folder name, if not the dataset name;
+        # lets several dataset variants share the same files) and
+        # "train_data_transforms" (training-only transforms, e.g. augmentation).
+        folder = dataset_config.get("folder", self.dataset)
+        data_transforms = dataset_config["data_transforms"]
+        if stage == "train" and dataset_config.get("train_data_transforms") is not None:
+            data_transforms = dataset_config["train_data_transforms"]
         readers = [
             dataset_config["readers"][stage][0][0](
                 self.root_dir
                 / "processed"
                 / self.task
-                / self.dataset
+                / folder
                 / partition
                 / stage
                 / self.data_relpath,
@@ -385,7 +396,7 @@ class DeepRockDataModule(L.LightningDataModule):
                 self.root_dir
                 / "processed"
                 / self.task
-                / self.dataset
+                / folder
                 / partition
                 / stage
                 / self.label_relpath,
@@ -402,7 +413,7 @@ class DeepRockDataModule(L.LightningDataModule):
             channels=self.channels,
             seed=self.seed,
             readers=readers,
-            data_transforms=dataset_config["data_transforms"],
+            data_transforms=data_transforms,
             label_transforms=dataset_config["label_transforms"],
             task_type=self.task_type,
         )

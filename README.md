@@ -256,6 +256,8 @@ python eval_sfm.py --help
 | `--lr` | Learning rate (default `1e-4`) |
 | `--tasks` | Subset of the script's tasks (`task_images` in the script) |
 | `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
+| `--[no-]batch-size-finder` | Search the largest training batch size that fits in memory before training (default: on; adds `_bsf` to the folder name) |
+| `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations; default: on; adds `_rop` to the folder name) |
 | `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: off for regular, 50 for fewshot |
 | `--subset_type` | (fewshot) `random`, `binary_tree` |
 | `--vit b\|l` | (SFM) ViT size |
@@ -446,6 +448,8 @@ Only the Python standard library is needed. It listens on `127.0.0.1` by default
 | `run_metadata` | `None` | Dict saved under `extra` in `run_info.yaml` |
 | `log_outputs` | `True` | Save copies of stdout/stderr to `outputs/` |
 | `test_during_validation` | task default | Also evaluate the test set at every validation during training (`test_loss`, `test_<metric>` in `train/metrics.csv`; monitoring only). For a checkpoint's epoch, they equal `test_loss` / `epoch_test_<metric>` in `evaluate/<ckpt>/metrics.csv`. Default: on for `facies:aicrowd_seamai`, off otherwise |
+| `batch_size_finder`, `batch_size_finder_kwargs` | `False` | Before training, search the largest training batch size that fits in memory (Lightning's BatchSizeFinder, starting from the task's batch size, capped by the training-set size and `max_batch_size`). Printed on screen and saved in `run_info.yaml`. Options: `mode` (`power`/`binsearch`), `steps_per_trial`, `max_trials`, `init_val`, `max_batch_size` |
+| `reduce_lr_on_plateau`, `reduce_lr_on_plateau_kwargs` | `False` | Multiply the learning rates by `factor` (0.5) when `val_loss` has not improved for `patience` (5) validations. Learning rates are logged as `lr/backbone`, `lr/head`; reductions go to `run_info.yaml`. Options: `monitor`, `factor`, `patience`, `threshold`, `cooldown`, `min_lr` |
 | `device_stats_every_n_steps` | `50` | Log GPU/CPU stats every N training steps and validation batches to `device_stats/metrics.csv` (`None` = off) |
 
 ---
@@ -454,7 +458,8 @@ Only the Python standard library is needed. It listens on `127.0.0.1` by default
 
 | Task key | Type | Head output | Loss | Main metric | Batch size (train/eval) |
 |---|---|---|---|---|---|
-| `facies:aicrowd_seamai` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `facies:aicrowd_seamai` | multi-class segmentation (training split augmented: amplitude scaling ×[0.8, 1.25] and Gaussian blur σ∈[0.5, 1.5], each with p=0.5) | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `facies:aicrowd_seamai_original` | same data, no augmentation | classes | cross-entropy | `miou-macro` | 8 / 1 |
 | `faults:thebe` | binary segmentation | 1 | BCE + Dice | `auprc` (+ BSDS ODS/OIS) | 1024 / 1 |
 | `salt:tgs` | binary segmentation | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
 | `binary_channel_identification:cigChannel` | binary segmentation | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |

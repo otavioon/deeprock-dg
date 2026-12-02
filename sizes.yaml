@@ -73,6 +73,31 @@
     - name: perc=100
       num_samples: 1121
       total_batches: 141
+- dataset: facies:aicrowd_seamai_original
+  train_samples: 1121
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 11
+      total_batches: 2
+    - name: perc=5
+      num_samples: 56
+      total_batches: 7
+    - name: perc=10
+      num_samples: 112
+      total_batches: 14
+    - name: perc=50
+      num_samples: 560
+      total_batches: 70
+    - name: perc=100
+      num_samples: 1121
+      total_batches: 141
 - dataset: faults:thebe
   train_samples: 181029
   batch_size: 1024

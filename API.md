@@ -98,6 +98,31 @@ The code is split into three parts:
   (`fast_mode` keeps only best-val).
 - With `max_steps`, validation runs every `max_steps // 10` steps.
 - With `debug_mode`, each stage is limited to 10 batches.
+- `batch_size_finder=True` adds `LoggedBatchSizeFinder` (`deeprock/callbacks.py`):
+  - **Search:** Lightning's `BatchSizeFinder` runs at the start of `fit`,
+    starting from the datamodule's `batch_size` instead of 2. During the
+    trials, Lightning disables the loggers and the other callbacks, then
+    restores the weights and optimizer from a temporary checkpoint in the run
+    folder.
+  - **Cap:** the result is capped by `max_batch_size` and by the training-set
+    size. Lightning can stop at a size above the dataset, which with
+    `drop_last` would leave no training batch.
+  - **Clean-up:** the train metrics and running train loss, which the trial
+    steps updated, are reset.
+  - **Reporting:** banners are printed before and after the search, and
+    `run_info.yaml` gets a `batch_size_finder` section with the configured,
+    tried, found and used sizes, plus `batch_size_used`.
+  - **Limits:** it is skipped with more than one device.
+- `reduce_lr_on_plateau=True` adds `ReduceLROnPlateauCallback`:
+  - **Stepping:** a `torch` `ReduceLROnPlateau` steps once after every
+    validation on `val_loss`, so patience counts validations, whether
+    training uses `epochs` or `max_steps`. Lightning's own plateau scheduling
+    ties step-based schedulers to the batch index within an epoch, and never
+    fires when epochs are shorter than the validation interval.
+  - **Logging:** the model logs the learning rates each epoch trains with
+    (`lr/backbone`, `lr/head`, in that epoch's row of `train/metrics.csv`).
+    `run_info.yaml` gets a `reduce_lr_on_plateau` section with every
+    reduction and the final learning rates.
 - The training CSV logger is `MergingCSVLogger` (`deeprock/loggers.py`).
   Lightning logs validation-end and train-epoch-end metrics in separate calls,
   which normally gives two rows per epoch; this logger merges rows with the
@@ -189,6 +214,25 @@ DomainBatch = Dict[str, Optional[Tuple[Tensor, Tensor, dict]]]   # {domain_name:
 `DomainBatch` back into one `(x, y, metadata)` batch. With one active domain it
 returns that batch unchanged. With several, it concatenates `x` and `y` and
 drops the metadata, which is only needed for patch inference.
+
+### Dataset config keys
+
+Each `AVAILABLE_DATASETS[name]` entry has `partition`, `readers`,
+`data_transforms`, `label_transforms` and `out_channels`, plus these
+optional keys:
+
+- `target_size`: pad inputs to this size;
+- `folder`: the data folder name, when it is not `name`. Several variants can
+  share the same files this way, as `aicrowd_seamai` and
+  `aicrowd_seamai_original` do;
+- `train_data_transforms`: transforms for the training split only, e.g.
+  augmentation. Validation and test keep `data_transforms`. These run after
+  normalization, padding and channel repetition, on `(C, H, W)` float arrays.
+
+`deeprock/utils/transforms.py` provides `RandomApply(t, p)`,
+`AmplitudeScaling(scale_range)` and `GaussianBlur(sigma_range)`. They draw
+from NumPy's global random generator, which Lightning seeds per dataloader
+worker, so augmentation is reproducible for a given `execution_id`.
 
 ### Datamodule options
 

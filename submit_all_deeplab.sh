@@ -9,6 +9,8 @@ ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain
 HEADS="aspp"
 ALGORITHMS_CONFIGS="erm_default rsc_default"
+BSF="on"        # batch size finder: on|off
+PLATEAU="on"    # ReduceLROnPlateau: on|off
 SEEDS="0 1 2"
 
 COUNTER=0
@@ -18,7 +20,7 @@ for algorithm_config in $ALGORITHMS_CONFIGS; do
             for head in $HEADS; do 
                 for seed in $SEEDS; do 
                     for exp in $EXPS; do   
-                        sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config
+                        sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config --batch-size-finder $BSF --lr-plateau $PLATEAU
                         COUNTER=$((COUNTER + 1))
                     done
                 done

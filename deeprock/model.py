@@ -87,6 +87,9 @@ class DeepRockModel(L.LightningModule):
         self.lr_scheduler = lr_scheduler
         self.lr_scheduler_kwargs = lr_scheduler_kwargs or {}
         self.running_train_loss = MeanMetric()
+        # Log the optimizer learning rates used in each epoch (lr/backbone,
+        # lr/head); enabled by benchmark() when a learning rate scheduler is used.
+        self.log_lr = False
 
         self._set_trainable_params()
 
@@ -367,6 +370,14 @@ class DeepRockModel(L.LightningModule):
 
     def test_step(self, batch: torch.Tensor, batch_idx: int):
         return self._single_step(batch, batch_idx, step_name="test")
+
+    def on_train_epoch_start(self):
+        # Learning rates used during this epoch (logged with the epoch's row)
+        if self.log_lr and self._trainer is not None and self.trainer.optimizers:
+            names = ["backbone", "head"]
+            for i, group in enumerate(self.trainer.optimizers[0].param_groups):
+                name = names[i] if i < len(names) else f"group{i}"
+                self.log(f"lr/{name}", float(group["lr"]), on_step=False, on_epoch=True, logger=True)
 
     def on_train_epoch_end(self):
         self._epoch_metrics("train")

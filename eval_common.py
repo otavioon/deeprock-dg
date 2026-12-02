@@ -122,6 +122,20 @@ def build_parser(spec: EvalSpec) -> argparse.ArgumentParser:
         help="Skip completed stages (default depends on the backbone/eval type)",
     )
     parser.add_argument(
+        "--batch-size-finder",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Search the largest training batch size that fits in memory before training "
+        "(adds _bsf to the log folder name)",
+    )
+    parser.add_argument(
+        "--lr-plateau",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="ReduceLROnPlateau on val_loss (factor 0.5, patience 5 validations) "
+        "(adds _rop to the log folder name)",
+    )
+    parser.add_argument(
         "--progress-bar-refresh-rate",
         type=int,
         default=None,
@@ -164,6 +178,9 @@ def model_name(spec: EvalSpec, args: argparse.Namespace) -> str:
         f"{spec.prefix(args)}_{args.prediction_head}_"
         f"{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}"
         f"{lr_str}{algo_str}"
+        # Training options that change results get their own folders, so runs
+        # with/without them never mix (or get skipped by skip_completed).
+        f"{'_bsf' if args.batch_size_finder else ''}{'_rop' if args.lr_plateau else ''}"
     )
 
 
@@ -262,6 +279,8 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                 skip_completed=args.skip_completed,
                 stages=args.stages,
                 bsds_path=BSDS_PATH,
+                batch_size_finder=args.batch_size_finder,
+                reduce_lr_on_plateau=args.lr_plateau,
                 run_metadata={
                     "script": script,
                     "script_args": vars(args),

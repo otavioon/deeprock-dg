@@ -24,9 +24,13 @@ LR="1e-4"
 VIT="b"
 ALGORITHM_CONFIG="erm_default"
 STAGES="train+evaluate"
+BSF="on"            # batch size finder
+PLATEAU="on"        # ReduceLROnPlateau
+TASKS_OVERRIDE=""
 
 # Tasks per backbone (empty = script default, see task_images in eval_<backbone>.py)
 # DEEPLAB_TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
+# Facies: facies:aicrowd_seamai (training split augmented) / facies:aicrowd_seamai_original (no augmentation)
 DEEPLAB_TASKS=("facies:aicrowd_seamai")
 SFM_TASKS=()
 
@@ -52,6 +56,9 @@ Options:
   --vit  b|l                (sfm only) ViT size (default: b)
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
+  --batch-size-finder on|off  Search the largest batch size that fits before training (default: on)
+  --lr-plateau on|off       ReduceLROnPlateau on val_loss (default: on)
+  --tasks "T1 T2"           Tasks to run (default: per-backbone list at the top of this file)
   -h, --help                Show this help
 USAGE
     exit "${1:-0}"
@@ -68,6 +75,9 @@ while [[ $# -gt 0 ]]; do
         --vit) VIT="$2"; shift 2 ;;
         --algorithm_config|--algorithm-config) ALGORITHM_CONFIG="$2"; shift 2 ;;
         --stages) STAGES="$2"; shift 2 ;;
+        --batch-size-finder) BSF="$2"; shift 2 ;;
+        --lr-plateau) PLATEAU="$2"; shift 2 ;;
+        --tasks) TASKS_OVERRIDE="$2"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) echo "Unknown option: $1"; usage 1 ;;
     esac
@@ -101,6 +111,9 @@ case "$STAGES" in
     train|evaluate|train+evaluate) ;;
     *) echo "Error: --stages must be train, evaluate or train+evaluate"; exit 1 ;;
 esac
+
+case "$BSF" in on|off) ;; *) echo "Error: --batch-size-finder must be on or off"; exit 1 ;; esac
+case "$PLATEAU" in on|off) ;; *) echo "Error: --lr-plateau must be on or off"; exit 1 ;; esac
 
 EXTRA_ARGS=""
 case "$BACKBONE" in
@@ -140,6 +153,12 @@ if ! grep -qE "^${ALGORITHM_CONFIG}:" algorithm_configs.yaml; then
     exit 1
 fi
 
+if [[ -n "$TASKS_OVERRIDE" ]]; then
+    read -r -a TASKS <<< "$TASKS_OVERRIDE"
+fi
+[[ "$BSF" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-batch-size-finder"
+[[ "$PLATEAU" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-lr-plateau"
+
 TASKS_ARG=""
 if [[ ${#TASKS[@]} -gt 0 ]]; then
     TASKS_ARG="--tasks ${TASKS[*]}"
@@ -154,13 +173,16 @@ echo "HEAD=$HEAD"
 echo "LR=$LR"
 echo "ALGORITHM_CONFIG=$ALGORITHM_CONFIG"
 echo "STAGES=$STAGES"
+echo "BATCH_SIZE_FINDER=$BSF"
+echo "LR_PLATEAU=$PLATEAU"
+echo "TASKS=${TASKS[*]:-(script default)}"
 echo "SCRIPT=$SCRIPT $EXTRA_ARGS"
 
 CMD="singularity exec --nv -B /tatu/unicamp_spfm -B /tatu/tgml/output_FM --env PYTHONPATH=$REPO $SIF python -u $SCRIPT --eval $EVAL $EXTRA_ARGS $EXP --seed $SEED --prediction-head $HEAD --lr $LR --algorithm_config $ALGORITHM_CONFIG $TASKS_ARG --stages $STAGES"
 
 echo "Running command: $CMD"
 
-JOB_NAME="DeepRock_${NAME}_${EVAL}_${HEAD}_${EXP_NO}_${SEED}_${LR}_${ALGORITHM_CONFIG}"
+JOB_NAME="DeepRock_${NAME}_${EVAL}_${HEAD}_${EXP_NO}_${SEED}_${LR}_${ALGORITHM_CONFIG}$([[ $BSF == on ]] && echo _bsf)$([[ $PLATEAU == on ]] && echo _rop)"
 echo "${JOB_NAME}"
 
 if [[ -n "$SLURM_JOB_ID" ]]; then

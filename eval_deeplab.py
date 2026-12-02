@@ -15,7 +15,8 @@ from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
 from eval_common import Backbone, EvalSpec, main
 
 task_images = {
-    "facies:aicrowd_seamai": (1008, 592),
+    "facies:aicrowd_seamai": (1008, 592),            # training split augmented
+    "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
     # "binary_channel_identification:cigChannel": (256, 256),
     # "channel_identification:cigChannel": (256, 256),
     # "faults:thebe": (96, 96),

@@ -187,6 +187,20 @@ def _environment_info() -> Dict[str, Any]:
     return info
 
 
+def update_run_info(path, updates: Dict[str, Any]) -> None:
+    """Add/replace top-level sections of an existing run_info.yaml (e.g. values
+    only known after training, such as the batch size found). Never raises."""
+    try:
+        path = Path(path)
+        info = yaml.safe_load(path.read_text()) if path.exists() else {}
+        info = info or {}
+        info.update(to_serializable(updates))
+        path.write_text(yaml.safe_dump(info, sort_keys=False, default_flow_style=False))
+        print(f"Run info updated: {path} ({', '.join(updates)})")
+    except Exception as e:
+        print(f"WARNING: could not update run info {path}: {e!r}")
+
+
 def build_run_info(
     task: str,
     deeprock_task: Any,

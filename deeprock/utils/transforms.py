@@ -97,3 +97,67 @@ class BinarizeLabel(_Transform):
 
     def __str__(self):
         return "BinarizeLabel()"
+
+
+# ---------------------------------------------------------------------------
+# Data augmentation (training only). Randomness comes from NumPy's global RNG,
+# which Lightning seeds per dataloader worker (seed_everything(workers=True)),
+# so augmented runs are reproducible for a given execution_id.
+# ---------------------------------------------------------------------------
+
+
+class RandomApply(_Transform):
+    """Apply `transform` with probability `p`, otherwise return the input."""
+
+    def __init__(self, transform, p: float = 0.5):
+        if not 0.0 <= p <= 1.0:
+            raise ValueError("p must be in [0, 1]")
+        self.transform = transform
+        self.p = p
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        return self.transform(x) if np.random.random() < self.p else x
+
+    def __str__(self):
+        return f"RandomApply({self.transform}, p={self.p})"
+
+
+class AmplitudeScaling(_Transform):
+    """Multiply the amplitudes by a random factor drawn uniformly from
+    `scale_range`. Applied after per-sample normalization (which would undo it
+    if applied before)."""
+
+    def __init__(self, scale_range: tuple = (0.8, 1.25)):
+        low, high = scale_range
+        if not 0 < low <= high:
+            raise ValueError("scale_range must satisfy 0 < low <= high")
+        self.scale_range = (float(low), float(high))
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        factor = np.random.uniform(*self.scale_range)
+        return (x * factor).astype(x.dtype, copy=False)
+
+    def __str__(self):
+        return f"AmplitudeScaling(scale_range={self.scale_range})"
+
+
+class GaussianBlur(_Transform):
+    """Gaussian blur over the two spatial (last) axes, with a standard
+    deviation drawn uniformly from `sigma_range` (in pixels). Channels (and any
+    leading axes) are not mixed."""
+
+    def __init__(self, sigma_range: tuple = (0.5, 1.5)):
+        low, high = sigma_range
+        if not 0 < low <= high:
+            raise ValueError("sigma_range must satisfy 0 < low <= high")
+        self.sigma_range = (float(low), float(high))
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        from scipy.ndimage import gaussian_filter
+
+        sigma = np.random.uniform(*self.sigma_range)
+        sigmas = [0.0] * (x.ndim - 2) + [sigma, sigma]
+        return gaussian_filter(x, sigma=sigmas, mode="reflect").astype(x.dtype, copy=False)
+
+    def __str__(self):
+        return f"GaussianBlur(sigma_range={self.sigma_range})"
