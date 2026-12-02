@@ -4,6 +4,7 @@
 # ETYPES="regular fewshot"
 # EXPS="0 1 2"
 # HEADS="aspp linear mlp-regression linear-regression"
+# SEEDS="0 1 2"
 LRS="1e-3"
 ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain
@@ -12,7 +13,7 @@ ALGORITHMS_CONFIGS="erm_default rsc_default"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau
-SEEDS="0 1 2"
+SEEDS="3"
 
 COUNTER=0
 for algorithm_config in $ALGORITHMS_CONFIGS; do
