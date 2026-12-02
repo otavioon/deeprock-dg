@@ -28,6 +28,21 @@ rsc_default:
   batch_size_finder: true
   reduce_lr_on_plateau: true
 
+erm_fixed_bs:
+  algorithm: erm
+  batch_size_finder: true
+  reduce_lr_on_plateau: true
+
+rsc_fixed_bs:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5
+  batch_size_finder: false
+  reduce_lr_on_plateau: true
+
+
 # ERM with the task's fixed batch size and a constant learning rate
 erm_fixed:
   algorithm: erm
