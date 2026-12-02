@@ -386,6 +386,7 @@ of any runs, live:
 ```bash
 python monitor_metrics.py                              # watches logs/, logs_fewshot/, logs_fewshot_sfm/, logs_teste/
 python monitor_metrics.py --log-dir logs logs_fewshot --port 8050
+./monitor_metrics.sh --log-dir logs logs_fewshot    # same, inside the apptainer/singularity image
 # on a cluster node, then open http://localhost:8050 on your machine:
 ssh -L 8050:localhost:8050 <node>
 ```
