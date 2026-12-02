@@ -1,167 +1,431 @@
-# Foundational Model Seismic Datasets
+# DeepRock: a seismic benchmark for foundation models and domain generalization
 
-This repository contains a collection of scripts used to process and generate seismic datasets for various tasks such as classification and segmentation, used for training and evaluating foundational models in geophysics. The datasets are organized in a structured format, making it easy to load, preprocess, and utilize them for training machine learning models.
+DeepRock is a benchmark for evaluating backbones (foundation models such as SFM,
+or CNNs such as DeepLabV3) on seismic interpretation tasks: facies, faults, salt,
+channels, seismic attributes and super-resolution.
 
-
-
-## Repository Structure
+You bring a **backbone**. DeepRock adds a **prediction head**, trains with a
+**training algorithm** (ERM, or a domain-generalization algorithm such as RSC),
+evaluates the checkpoints with the task's protocol and metrics, and saves
+everything needed to reproduce the run.
 
 ```text
-seismic-datasets/
-├── LICENSE
-├── README.md
-├── data
-│   ├── original
-│   │   ├── aicrowd_seamai
-│   │   │   ├── data_train.npy
-│   │   │   └── labels_train.npy
-│   │   ├── cigChannel
-│   │   │   ├── Assorted_Channel_Label_300-349
-│   │   │   ├── Assorted_Channel_Label_350-399
-│   │   │   ├── Assorted_Channel_Seismic_300-349
-│   │   │   └── Assorted_Channel_Seismic_350-399
-│   │   ├── F3
-│   │   │   └── data
-│   │   │       ├── test_once
-│   │   │       └── train
-│   │   ├── seismicSuperResolutionData
-│   │   │   ├── nx2
-│   │   │   └── sx
-│   │   ├── tgs
-│   │   │   └── train
-│   │   └── thebe
-│   │       ├── test
-│   │       ├── train
-│   │       └── val
-│   └── processed
-│       ├── channel_identification
-│       │   └── cigChannel
-│       ├── facies
-│       │   └── aicrowd_seamai
-│       ├── faults
-│       │   └── thebe
-│       ├── salt
-│       │   └── tgs
-│       ├── seismic_attribute_calculation
-│       │   └── F3
-│       └── super_resolution
-│           └── seismic_super_resolution
-├── requirements.txt
-├── tasks
-│   ├── channel_identification
-│   │   └── cigChannel
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_random.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── facies
-│   │   └── aicrowd_seamai
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_test_first.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── faults
-│   │   └── thebe
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_predefined.sh
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── salt
-│   │   └── tgs
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_random.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── seismic_attribute_calculation
-│   │   └── F3
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_test_predefined_val_last.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   └── super_resolution
-│       └── seismic_super_resolution
-│           ├── README.md
-│           ├── create_dataset.py
-│           ├── create_partition_random.sh
-│           ├── examples
-│           ├── figures
-│           ├── plot_dataset.py
-│           └── plot_some_samples.sh
-└── utils
-    ├── __init__.py
-    └── data.py
+             ┌──────────── model ────────────┐
+input  ──►  backbone ──► adapter ──► prediction head ──► output
+                                       ▲
+           algorithm (ERM, RSC, ...) defines how the model is trained
 ```
 
-- `data/original/`: This directory is intended to store the original raw data for each dataset. The original data is not included in this repository, but instructions for downloading and organizing it are provided in the `README.md` files within each dataset folder under `tasks/`.
-- `tasks/`: This directory contains subdirectories for each task (e.g., `facies`, `faults`, and `salt`), and within each task, there are subdirectories for each dataset (e.g., `aicrowd_seamai`, `thebe`, and `tgs`). Each dataset folder contains scripts for processing the data, creating partitions, plotting samples, and example notebooks for training models.
+- **[Quick start](#quick-start)**: run a first experiment.
+- **[Four ways to run](#four-ways-to-run)**: CLI, Python library, evaluation scripts and Slurm.
+- **[Outputs](#outputs)**: what is saved for each run.
+- **[Algorithms](#training-algorithms)**: ERM and RSC, and how to configure them.
+- **[Tasks and datasets](#tasks-and-datasets)**: what is evaluated and how the data is prepared.
+- **[API.md](API.md)**: internals, and how to add algorithms, tasks or backbones.
 
-### Conventions
+---
 
-- The samples are saved in `.npy` format for easy loading with NumPy.
+## Contents
 
-Each dataset is organized under `tasks/<task_name>/<dataset_name>/`. The `data/tasks` directory contains subdirectories for each task (e.g., `facies`, `faults`, and `salt`). Each task directory contains subdirectories for each dataset related to that task (e.g., `aicrowd_seamai`, `thebe`, and `tgs`).
-Inside each dataset directory, there are scripts and folders for processing the data, including:
-- `README.md`: Instructions for downloading and processing the data.
-- `create_dataset.py`: Script that processes raw data and generates the structured dataset.
-- `create_partition_*.sh`: (optional) Shell scripts to create specific data partitions. This is usually a convenience script that calls `create_dataset.py` with appropriate arguments.
-- `plot_dataset.py`: (optional) Script that plots selected processed samples from train/val/test splits.
-- `plot_some_samples.sh`: (optional) Shell script to generate quick visual checks by calling `plot_dataset.py`.
-- `figures/`: (optional) A folder containing visualizations related to the dataset partitioning or samples.
+- [Setup](#setup)
+- [Quick start](#quick-start)
+- [Four ways to run](#four-ways-to-run)
+  - [1. As a Python library](#1-as-a-python-library)
+  - [2. Command line (jsonargparse)](#2-command-line-jsonargparse)
+  - [3. Evaluation scripts (DeepLab / SFM)](#3-evaluation-scripts-deeplab--sfm)
+  - [4. Slurm](#4-slurm)
+- [Outputs](#outputs)
+- [Training algorithms](#training-algorithms)
+- [Checking the status of experiments](#checking-the-status-of-experiments)
+- [`benchmark()` options](#benchmark-options)
+- [Tasks and datasets](#tasks-and-datasets)
+- [Preparing the datasets](#preparing-the-datasets)
+- [Repository structure](#repository-structure)
+- [References](#references)
 
-## Requirements
+---
 
-Please refer to the `README.md` file in each dataset folder for instructions on how to download the original data. The original data should be placed in the `data/original` at root level, following the structure specified in each dataset's `README.md` file.
+## Setup
 
-The original data is not included in this repository, but is available in the following locations:
+### Environment
 
-- Discovery cluster: `/home/shared/deeprock_datasets/`
+Experiments run inside a Singularity/Apptainer image with PyTorch, Lightning,
+[Minerva](https://github.com/discovery-unicamp/Minerva), timm and jsonargparse
+installed:
 
-Once you have the original data, you can run the processing scripts to generate the processed datasets. You can run the processing scripts on your local machine or on the Discovery cluster, using the provided Docker image for a consistent environment.
+| Cluster | Image | Datasets |
+|---|---|---|
+| Discovery | `/home/shared/singularity/amd64/deeprock/slim/MINERVA_v0_3_9-beta-SPINN_v0_0_1.sif` | `/home/shared/deeprock_datasets/` |
+| Tatu (Slurm) | `/tatu/unicamp_spfm/singularity/spfm.sif` | `/tatu/unicamp_spfm/datasets/DeepRock` |
 
-### Using VSCode Remote Containers
+Run commands from the repository root, with the repository on `PYTHONPATH`:
 
-1. Clone this repository to your machine.
-2. Open the repository folder in VSCode.
-3. Edit `.devcontainer/devcontainer.json` in order to mount the folder where you have the original data (`mounts` key). For instance, the following line mounts the `deeprock_datasets` folder in the Discovery cluster to the container, allowing you to access the original data from within the container (at `data/`). Make sure to adjust the source path according to where you have the original data on your machine.
-
-```json
-"mounts": ["source=/home/shared/deeprock_datasets/,target=${containerWorkspaceFolder}/data/,type=bind,readonly"],
+```bash
+apptainer exec --nv -B /home/shared/deeprock_datasets/ --env PYTHONPATH=$(pwd) \
+    /home/shared/singularity/amd64/deeprock/slim/MINERVA_v0_3_9-beta-SPINN_v0_0_1.sif \
+    python -u <script>.py [args]
 ```
 
-4. If you have the Remote - Containers extension installed, you should see a prompt to reopen the folder in a container. Click "Reopen in Container". This will build the Docker image defined in the `.devcontainer` folder and open a new VSCode window connected to the container.
-5. In the terminal of the VSCode window connected to the container, you can navigate to the dataset folders and run the processing scripts as described in each dataset's `README.md` file. The processed data will be saved in the `processed_data/` folder within each dataset directory.
-6. Examples for executing deep learning models are located under `examples/` folder inside each dataset directory, as notebooks. You can run these notebooks in the same container environment to train and evaluate models on the processed datasets.
+To use your own environment instead, install `requirements.txt` plus `torch`,
+`lightning`, `torchmetrics`, `timm` (for SFM) and `jsonargparse` (for the CLI).
 
->**NOTE**: The example notebooks are intended to be simple and easy to follow, showing that the datasets can be used to train models (as simple as it could be). They may not include advanced techniques or optimizations. Thus, use default settings for models, training, and evaluation as much as possible. Feel free to create more advanced notebooks in a separate repository if needed.
+### Data
 
-## Processing Steps
+`data_dir` must contain the **processed** datasets:
 
-To process a dataset, follow these steps:
-1. Navigate to the dataset directory. For example, for the TGS dataset:
-   ```bash
-   cd tasks/salt/tgs
-   ```
-2. Check `README.md` file for instructions of processing the data. This usually involves running the `create_dataset.py` script with appropriate arguments. For convenience, we also provide shell scripts that call `create_dataset.py` with the correct arguments for different partitioning methods. You can run the shell script directly to generate the processed data. For instance, for TGS dataset with random partitioning method:
-   ```bash
-   bash create_partition_random.sh
-   ```
-3. The processed data will be saved in the `processed_data/` folder within the dataset directory, organized by partitioning method (e.g., `partition_method_random/`) and by train/val/test splits.
+```text
+<data_dir>/processed/<task>/<dataset>/<partition>/{train,val,test}/...
+# e.g. /home/shared/deeprock_datasets/processed/salt/tgs/partition_method_random/train/
+```
 
+The processed datasets already exist on both clusters. To build them from the
+raw data, see [Preparing the datasets](#preparing-the-datasets).
 
-## Tasks and Datasets
+### Fault (Thebe) BSDS evaluation (optional)
+
+The Thebe task can also be scored with the original py-bsds500 backend of An et al.
+Build it once, then pass its path as `bsds_path`:
+
+```bash
+python deeprock/utils/setup_bsds.py     # -> .cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
+```
+
+---
+
+## Quick start
+
+Train and evaluate a randomly initialized DeepLabV3 backbone (frozen) with an
+ASPP head on salt segmentation (TGS), from the repository root:
+
+```bash
+./test_deeprock_erm.sh --epochs 1 --debug     # ERM, 1 epoch of 10 batches (quick check)
+./test_deeprock_rsc.sh --epochs 1 --debug --algorithm-kwargs '{"warmup_epochs": 0}'   # same with RSC (no warmup)
+./test_deeprock_erm.sh                        # ERM, 100 epochs
+./test_deeprock.sh --help                     # all options
+```
+
+Arguments added after the script name replace the script's own values.
+
+Results go to `logs_teste/<algorithm>/salt/tgs/0/`. See [Outputs](#outputs).
+
+---
+
+## Four ways to run
+
+All four call the same function, `deeprock.main.benchmark()`.
+
+### 1. As a Python library
+
+Use this when you have your own backbone in Python.
+
+```python
+import torch
+from minerva.models.nets.image.deeplabv3 import DeepLabV3Backbone
+from deeprock.main import benchmark
+
+backbone = DeepLabV3Backbone(pretrained=False)   # any nn.Module: (B, C, H, W) -> (B, D, h, w)
+
+benchmark(
+    backbone=backbone,
+    task="salt:tgs",                              # see "Tasks and datasets"
+    data_dir="/home/shared/deeprock_datasets/",
+    logs_dir="logs/my_experiment",
+    prediction_head="aspp",                       # linear | mlp | aspp | pup | an nn.Module
+    algorithm="erm",                              # erm | rsc
+    epochs=100,                                   # or max_steps=...
+    learning_rate=1e-4,                           # or (backbone_lr, head_lr)
+    freeze_backbone=False,
+    norm="znorm",                                 # per-sample normalization: znorm | clipnorm | None
+    model_resolution=16,                          # inputs are padded to a multiple of this
+    channels=3,                                   # input channels the backbone expects
+    devices=1,
+    execution_id=0,                               # run id, also used as the random seed
+)
+```
+
+#### Train with RSC instead of ERM
+
+```python
+benchmark(..., algorithm="rsc",
+          algorithm_kwargs={"rsc_f_drop_factor": 1/3, "rsc_b_drop_factor": 1/3, "warmup_epochs": 5})
+```
+
+#### Backbones whose output is not a `(B, D, h, w)` feature map (e.g. ViTs)
+
+Pass an **adapter**, a function `(backbone, x, task_type) -> features`:
+
+```python
+def vit_adapter(backbone, x, task_type):
+    tokens = backbone.forward_features(x)[:, 1:, :]          # drop CLS: (B, N, D)
+    h, w = x.shape[-2] // 16, x.shape[-1] // 16
+    return tokens.transpose(1, 2).reshape(x.shape[0], -1, h, w)  # (B, D, h, w)
+
+benchmark(backbone=my_vit, backbone_adapter=vit_adapter, model_resolution=16, channels=1, ...)
+```
+
+A ready-made SFM backbone and adapter are in `deeprock/backbones/sfm.py`.
+
+#### Save the full config (recommended)
+
+`deeprock.cli.run_benchmark` takes the same arguments. It also saves every
+argument to `config.yaml`, in the same format as the CLI:
+
+```python
+from deeprock.cli import run_benchmark
+
+run_benchmark(
+    backbone=backbone,
+    backbone_config={                              # how to rebuild the backbone (saved in config.yaml)
+        "class_path": "minerva.models.nets.image.deeplabv3.DeepLabV3Backbone",
+        "init_args": {"pretrained": False},
+    },
+    run_metadata={"backbone_weights": "/path/to/weights.pth"},   # free-form, saved in run_info.yaml
+    task="salt:tgs", data_dir="...", logs_dir="...", epochs=100,
+)
+```
+
+#### Other useful options
+
+```python
+benchmark(..., dry_run=True)                 # build the model and check the shapes, nothing else
+benchmark(..., debug_mode=True)              # 10 batches per stage
+benchmark(..., stages="evaluate")            # only evaluate existing checkpoints
+benchmark(..., skip_completed=True)          # skip stages already finished (TRAIN_DONE / EVALUATE_DONE)
+benchmark(..., subset_type="random", subset_size=100, max_steps=1000)   # few-shot
+benchmark(..., fast_mode=True)               # only the best-val checkpoint; only the main test metric (non-binary tasks)
+```
+
+### 2. Command line (jsonargparse)
+
+`deeprock/cli.py` exposes every `benchmark()` argument on the command line.
+Objects such as the backbone are given as a `class_path` plus `init_args`:
+
+```bash
+python -m deeprock.cli \
+    --backbone minerva.models.nets.image.deeplabv3.DeepLabV3Backbone \
+    --backbone.pretrained false \
+    --task facies:aicrowd_seamai \
+    --data_dir /home/shared/deeprock_datasets/ \
+    --logs_dir logs_cli \
+    --prediction_head linear \
+    --algorithm rsc --algorithm_kwargs '{"warmup_epochs": 5}' \
+    --epochs 1 --learning_rate 1e-3 --norm znorm --devices 1
+
+python -m deeprock.cli --help                       # all options
+python -m deeprock.cli --print_config [args] > exp.yaml   # write a config file
+python -m deeprock.cli --config exp.yaml            # run from a config file
+```
+
+Each run saves its config as `<run>/config.yaml`, so you can rerun it with
+`--config`. Pretrained weights loaded in Python are not part of `config.yaml`;
+they are listed in `run_info.yaml` under `extra`.
+
+### 3. Evaluation scripts (DeepLab / SFM)
+
+`eval_deeplab.py` and `eval_sfm.py` run the benchmark protocol for one backbone,
+in one of two modes:
+
+- `--eval regular`: train on the full training set for 100 epochs.
+- `--eval fewshot`: for each subset type and size in `sizes.yaml`, train for
+  `(train_samples // batch_size) * 100 // 10` steps.
+
+```bash
+# DeepLabV3, pretrained, full fine-tuning, ASPP head, ERM
+python eval_deeplab.py --eval regular --prediction-head aspp --seed 0
+
+# Same with RSC and a frozen backbone
+python eval_deeplab.py --eval regular -p aspp --freeze --algorithm_config rsc_default --seed 0
+
+# Few-shot, random subsets only
+python eval_deeplab.py --eval fewshot -p aspp --subset_type random --stages train+evaluate
+
+# SFM ViT-L, randomly initialized, PUP head
+python eval_sfm.py --vit l --random --eval regular -p pup --seed 1
+
+python eval_sfm.py --help
+```
+
+| Option | Meaning |
+|---|---|
+| `--eval regular\|fewshot` | Evaluation protocol (default `regular`) |
+| `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
+| `-r, --random` / `-f, --freeze` | Random-initialized backbone / frozen backbone |
+| `-s, --seed` | Seed, also the run id (`execution_id`) |
+| `-a, --algorithm_config` | Name from `algorithm_configs.yaml` (default `erm_default`) |
+| `--lr` | Learning rate (default `1e-4`) |
+| `--tasks` | Subset of the script's tasks (`task_images` in the script) |
+| `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
+| `--subset_type` | (fewshot) `random`, `binary_tree` |
+| `--vit b\|l` | (SFM) ViT size |
+
+Logs go to `logs/` (regular), `logs_fewshot/` (DeepLab fewshot) or
+`logs_fewshot_sfm/` (SFM fewshot), under a folder named after the experiment:
+
+```text
+logs/deeplab_aspp_pretrain_fullft_lr=0.001_algo=rsc_default/facies/aicrowd_seamai/0/
+     └ prefix ┘└head┘└weights┘└ train ┘└ if lr ≠ 1e-4 ┘└ if not erm_default┘└task┘ └seed┘
+logs_fewshot/deeplab_linear_pretrain_fullft_subset=random__perc=10/...
+```
+
+The default ERM config adds no `_algo=` suffix, so these folder names are the
+same as before the algorithm API existed.
+
+### 4. Slurm
+
+```bash
+# One job
+sbatch ./eval_deeplab_toptop.sh --seed 0 --exp 0 --eval regular --head aspp --lr 1e-3 --algorithm_config rsc_default
+sbatch ./eval_sfm_toptop.sh --vit b --seed 0 --exp 0 --eval fewshot --head pup
+
+# Many jobs (edit the lists at the top of each file)
+./submit_all_deeplab.sh
+./submit_all_sfm.sh
+```
+
+`--exp` selects the backbone setup: `0` pretrained + fine-tune, `1` pretrained +
+frozen, `2` random + fine-tune, `3` random + frozen. Both wrapper scripts call
+`eval_toptop.sh` (run `./eval_toptop.sh --help` for all options). Its
+`DEEPLAB_TASKS` and `SFM_TASKS` variables choose which tasks run. Submit from the
+repository root.
+
+---
+
+## Outputs
+
+Each run (task, seed) gets its own folder:
+
+```text
+<logs_dir>/<task>/<dataset>/<execution_id>/
+├── config.yaml            # every benchmark() argument (reload with `python -m deeprock.cli --config`)
+├── run_info.yaml          # values resolved at runtime: batch sizes, dataset sizes, shapes,
+│                          #   parameter counts, versions, git commit, and your run_metadata
+├── outputs/               # copies of stdout/stderr: {stdout,stderr}_<stages>_<timestamp>.log
+├── TRAIN_START, TRAIN_DONE, EVALUATE_DONE    # stage markers (timestamps)
+├── checkpoints/
+│   ├── best-val-epoch=..-step=..-val_loss=....ckpt     # lowest validation loss
+│   ├── best-train-epoch=..-step=..-train_loss=....ckpt # lowest training loss
+│   └── last.ckpt                                       # end of training (full state)
+├── train/metrics.csv      # per-epoch train/val loss and metrics
+└── evaluate/
+    ├── best_val/metrics.csv       # test metrics of each checkpoint
+    ├── best_train/metrics.csv
+    └── last/
+        ├── metrics.csv
+        ├── th_search.json         # binary tasks: threshold chosen on validation
+        └── bsds_original.json     # faults:thebe with bsds_path: py-bsds500 results
+```
+
+- **Binary tasks** first pick, on the validation set, the probability threshold
+  that maximizes IoU (searching 0.05 to 0.95), then report test metrics at that
+  threshold.
+- **`faults:thebe`** is scored with BSDS (ODS/OIS/AUPRC) on full panels.
+- With `fast_mode`, only the best-validation checkpoint is saved and evaluated.
+
+---
+
+## Training algorithms
+
+| Name | Algorithm | Options (`algorithm_kwargs`) |
+|---|---|---|
+| `erm` | Empirical Risk Minimization: minimizes the task loss. Same as training without the algorithm API. | none |
+| `rsc` | Representation Self-Challenging (Huang et al., ECCV 2020), adapted to dense prediction. In each step it mutes the feature channels with the largest gradient for the true class, and the model trains on these "challenged" features. | `rsc_f_drop_factor` (fraction of channels muted, default 1/3), `rsc_b_drop_factor` (fraction of the batch that is masked, default 1/3), `warmup_epochs` (initial epochs trained with plain ERM, default 0) |
+
+The evaluation scripts read named configs from `algorithm_configs.yaml`:
+
+```yaml
+erm_default:
+  algorithm: erm
+
+rsc_default:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5
+```
+
+To try a new setting, add an entry (e.g. `rsc_warmup10`) and pass
+`--algorithm_config rsc_warmup10`. To implement a new algorithm, see
+[API.md](API.md#adding-a-new-algorithm).
+
+---
+
+## Checking the status of experiments
+
+```bash
+./check_status.sh --log-dir logs                          # all experiments
+./check_status.sh -l logs -q "model.str.contains('rsc') and run == 0"
+./check_status.sh -l logs logs_fewshot -s task run -e train_date eval_date
+./check_status_fewshot.sh                                 # SFM fewshot table (logs_fewshot_sfm)
+```
+
+For each experiment, task and run (0–2), this prints the training status, the
+last epoch, which checkpoints have been evaluated, the dates, and an `anomaly`
+flag (set when an evaluation is older than the training it evaluates).
+
+| Option | Meaning |
+|---|---|
+| `-l, --log-dir` | One or more log roots |
+| `-q, --query` | pandas query, e.g. `"train_completed == False"` |
+| `-s, --sort` / `-a, --sort-asc` | Sort columns / ascending flags |
+| `-c, --columns` / `-e, --exclude-cols` | Choose and order columns / hide columns |
+| `-t, --table-only` | Print only the table |
+
+---
+
+## `benchmark()` options
+
+| Argument | Default | Description |
+|---|---|---|
+| `backbone` | required | `nn.Module` |
+| `task` | required | Task key, e.g. `"salt:tgs"` (see below) |
+| `data_dir`, `logs_dir` | required | Dataset root (contains `processed/`) and log root |
+| `algorithm`, `algorithm_kwargs` | `"erm"`, `None` | Training algorithm and its options |
+| `prediction_head` | `"linear"` | `linear`, `mlp`, `aspp`, `pup`, or an `nn.Module` |
+| `backbone_adapter` | `None` | `(backbone, x, task_type) -> (B, D, h, w)` |
+| `epochs` / `max_steps` | one required | Training length (with `max_steps`, validation runs every `max_steps // 10` steps) |
+| `learning_rate` | `1e-4` | One value, or `(backbone_lr, head_lr)` |
+| `freeze_backbone` | `False` | Sets the backbone learning rate to 0 and freezes it |
+| `optimizer` | `torch.optim.Adam` | Optimizer class |
+| `norm`, `domain_norm` | `None` | Per-sample `znorm`/`clipnorm`; `domain_norm` is a list of `(min, max)` input ranges |
+| `model_resolution` | `None` | Inputs (and labels) are padded to a multiple of it |
+| `crop_size` | `None` | Train on random crops; evaluate with a sliding window |
+| `channels` | `3` | Input channels (the grayscale input is repeated) |
+| `enforce_interpolation` | `True` | Head interpolates to the input size (`False` with a `model_resolution` gives a smaller head output) |
+| `batch_size`, `eval_batch_size` | task default | Override the task's batch sizes |
+| `subset_type`, `subset_size`, `subset_kwargs` | `None` | Few-shot training subset (`random`, `binary_tree`, `first_n`) |
+| `drop_last_train` | `True` | Drop the last incomplete training batch |
+| `stages` | `"train+evaluate"` | `train`, `evaluate`, `train+evaluate` |
+| `execution_id` | `0` | Run id and seed |
+| `accelerator`, `devices`, `precision` | `gpu`, `auto`, `32-true` | Lightning settings |
+| `skip_completed`, `dry_run`, `debug_mode`, `fast_mode` | `False` | See [Other useful options](#other-useful-options) |
+| `progress_bar_refresh_rate` | `1` | `None` hides the progress bar |
+| `bsds_path` | `None` | py-bsds500 path for `faults:thebe` |
+| `experiment_metadata` | `None` | Text saved as `config.yaml` (filled in by the CLI and `run_benchmark`) |
+| `run_metadata` | `None` | Dict saved under `extra` in `run_info.yaml` |
+| `log_outputs` | `True` | Save copies of stdout/stderr to `outputs/` |
+
+---
+
+## Tasks and datasets
+
+| Task key | Type | Head output | Loss | Main metric | Batch size (train/eval) |
+|---|---|---|---|---|---|
+| `facies:aicrowd_seamai` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `faults:thebe` | binary segmentation | 1 | BCE + Dice | `auprc` (+ BSDS ODS/OIS) | 1024 / 1 |
+| `salt:tgs` | binary segmentation | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
+| `binary_channel_identification:cigChannel` | binary segmentation | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
+| `channel_identification:cigChannel` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 128 / 256 |
+| `seismic_attribute_computation:F3:envelope` | regression | 1 | MSE | `psnr` | 8 / 1 |
+| `seismic_attribute_computation:F3:semblance` | regression | 1 | MSE | `psnr` | 8 / 1 |
+| `super_resolution:seismic_super_resolution` | regression (2× upsampling) | 1 | SR combined loss | (MSE/MAE/PSNR/SSIM) | 8 / 1 |
+
+Metrics reported:
+
+- **Binary tasks:** accuracy, precision, recall, specificity, Dice/F1, IoU, MCC,
+  AUPRC, TGS-IoU, ODS and OIS.
+- **Multi-class tasks:** mIoU and F1, each with macro, micro and weighted averages.
+- **Regression tasks:** MSE, MAE, PSNR and SSIM.
 
 | Task | Dataset | Folder | Train Example | Sample Example |
 |---|---|---|---|---|
@@ -170,8 +434,7 @@ To process a dataset, follow these steps:
 | Fault Segmentation | Thebe | `tasks/faults/thebe` | [train_deeplabv3.ipynb](tasks/faults/thebe/examples/train_deeplabv3.ipynb) | ![Thebe sample](tasks/faults/thebe/figures/selected_samples/train_0000_0624_0000.png) |
 | Salt Segmentation | TGS | `tasks/salt/tgs` | [train_deeplabv3.ipynb](tasks/salt/tgs/examples/train_deeplabv3.ipynb) | ![TGS sample](tasks/salt/tgs/figures/selected_samples/train_019afb4b4e.png) |
 | Seismic Attribute Calculation | F3 | `tasks/seismic_attribute_calculation/F3` | [train_deeplabv3.ipynb](tasks/seismic_attribute_calculation/F3/examples/train_deeplabv3.ipynb) | ![F3 sample](tasks/seismic_attribute_calculation/F3/figures/selected_samples/train_000.png) |
-| Super Resolution | TGS | `tasks/super_resolution/seismic_super_resolution` | [train_deeplabv3.ipynb](tasks/super_resolution/seismic_super_resolution/examples/train_deeplabv3.ipynb) | ![Super Resolution sample](tasks/super_resolution/seismic_super_resolution/figures/selected_samples/train_0000.png) |
-
+| Super Resolution | Seismic Super Resolution | `tasks/super_resolution/seismic_super_resolution` | [train_deeplabv3.ipynb](tasks/super_resolution/seismic_super_resolution/examples/train_deeplabv3.ipynb) | ![Super Resolution sample](tasks/super_resolution/seismic_super_resolution/figures/selected_samples/train_0000.png) |
 
 ### Facies Segmentation (Multi-class Segmentation)
 
@@ -182,16 +445,14 @@ The first block of crosslines (200 crosslines) is assigned to the test set, foll
 
 Two-dimensional slices are extracted from the three-dimensional volume and stored as NumPy arrays. The training set includes both inline and crossline slices, whereas the validation and test sets contain only crossline slices in order to reduce spatial leakage between splits. No additional filtering, normalization, or data augmentation is applied during preprocessing.
 
-
 ### Fault Segmentation (Binary Segmentation)
 
 This task addresses binary semantic segmentation of seismic data, with the objective of identifying fault structures within seismic images. Fault segmentation requires sensitivity to subtle reflector discontinuities and localized structural offsets, and is particularly challenging due to severe class imbalance and the often weak and discontinuous seismic signatures of faults.
 
 For this task, we use the Thebe dataset [3], a publicly available benchmark specifically designed for seismic fault detection. The dataset consists of nine labeled seismic volumes for training, two for validation, and three for testing, following a predefined and fixed data split. Each volume is accompanied by a three-dimensional binary fault annotation.
 
-We adopt a preprocessing pipeline similar to that of An et al. [4], in which the 3D seismic volumes are sliced along the first spatial direction to generate two-dimensional sections. From each section, patches of size $96 \times 96$ pixels are extracted using a stride of 48 pixels in both spatial dimensions. To mitigate class imbalance, we only keep patches containing at least 3% fault pixels, while patches dominated by background are discarded. 
-No additional preprocessing is applied, and all extracted patches are stored as individual NumPy arrays within a standardized directory structure. 
-
+We adopt a preprocessing pipeline similar to that of An et al. [4], in which the 3D seismic volumes are sliced along the first spatial direction to generate two-dimensional sections. From each section, patches of size $96 \times 96$ pixels are extracted using a stride of 48 pixels in both spatial dimensions. To mitigate class imbalance, we only keep patches containing at least 3% fault pixels, while patches dominated by background are discarded.
+No additional preprocessing is applied, and all extracted patches are stored as individual NumPy arrays within a standardized directory structure.
 
 ### Salt Segmentation (Binary Segmentation)
 
@@ -201,8 +462,7 @@ The TGS Salt Identification Challenge dataset [5] is a widely used benchmark for
 
 Since our benchmark focuses on supervised learning for downstream tasks, we utilize only the labeled portion of the dataset and construct our own training, validation, and test splits.
 Specifically, the dataset comprises 4000 samples of size $101 \times 101$ pixels, which are randomly partitioned into training, validation, and test sets following an 70\%/10\%/20\% split, respectively. We adopted the random split since the dataset is not volumetric and does not contain spatially contiguous samples.
-No additional preprocessing is performed, and both images and masks are stored in NumPy format for efficient data loading. 
-
+No additional preprocessing is performed, and both images and masks are stored in NumPy format for efficient data loading.
 
 ### Seismic Attribute Calculation (Regression)
 
@@ -213,7 +473,6 @@ For this study, we use the F3 dataset [6], which consists of a three-dimensional
 
 The training data is further split into training and validation subsets using a predefined scheme, where the last 10% of seismic sections are reserved for validation. The test set is provided as a separate file. Seismic attributes are computed for the entire training dataset (prior to the split) and for the test dataset, producing attribute volumes with the same dimensions as the original seismic data. Finally, the volumes are sliced along the first spatial dimension to generate two-dimensional sections of size (255 \times 701) pixels. These sections are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
 
-
 ### Seismic Super-Resolution (Regression)
 
 Seismic interpretation is often limited by the quality of acquired data, which typically suffers from low spatial resolution and noise contamination due to acquisition and processing constraints. These limitations difficults the identification of fine geological structures such as thin layers and small-scale faults. Traditional approaches to improve resolution, such as high-density acquisition or broadband processing, are costly and computationally demanding. To address these challenges, recent work has proposed deep learning methods capable of performing seismic image super-resolution and denoising simultaneously [8]. In particular, convolutional neural networks (CNNs) can learn to reconstruct high-resolution, clean seismic images directly from low-resolution, noisy inputs, significantly enhancing structural details while preserving geological consistency .
@@ -222,7 +481,6 @@ The dataset used for this task follows the methodology proposed by Li et al. [8]
 
 The dataset is composed of multiple independent 2D seismic images, allowing for a random partitioning strategy. Each sample consists of a low-resolution input of size ($128 \times 128$) pixels and a corresponding high-resolution target of size ($256 \times 256$), reflecting an upsampling factor of 2. The data is randomly split into training, validation, and test sets. This random partitioning is appropriate because the samples are extracted from different regions and volumes, reducing spatial correlation between subsets. After that, images are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
 
-
 ### Channel Identification (Binary Segmentation)
 
 This task focuses on binary semantic segmentation of seismic data, where each pixel is assigned to either a channel or non-channel class. Channel identification requires capturing both local reflector textures and broader depositional geometry, because channels can be laterally continuous, branching, and morphologically complex across the seismic cube.
@@ -230,6 +488,67 @@ This task focuses on binary semantic segmentation of seismic data, where each pi
 For this task, we use the CIG Channel dataset [9], which provides 100 3D seismic cubes and corresponding channel labels in `.dat` format. Each cube has dimensions of `(256, 256, 256)` and is labeled with multiple channel classes. However, for our benchmark, we remap all channel labels to a single binary class (channel vs non-channel) to focus on the core segmentation challenge. This dataset was sinthetically generated using a geological process-based model and is designed to mimic real-world channel features while providing clean ground truth labels.
 
 We perform a random train/val/test split at the cube level, resulting in 70 cubes for training, 10 for validation, and 20 for testing. Each cube is then sliced into 2D images along the depth axis, yielding a large number of 2D samples for model training and evaluation. No additional preprocessing is applied, and both seismic data and labels are stored in NumPy format for efficient loading.
+
+---
+
+## Preparing the datasets
+
+Processed datasets are already available on the clusters (see [Setup](#setup)).
+To regenerate them, put the raw data in `data/original/` (each
+`tasks/<task>/<dataset>/README.md` explains where to download it), then:
+
+```bash
+cd tasks/salt/tgs
+bash create_partition_random.sh      # calls create_dataset.py with the right arguments
+```
+
+The processed data is written to `processed_data/<partition_method>/{train,val,test}/`
+as `.npy` files. Each `tasks/<task>/<dataset>/` folder contains:
+
+- `README.md`: how to download and process the data.
+- `create_dataset.py`: processes the raw data into the structured dataset.
+- `create_partition_*.sh`: convenience scripts for each partitioning method.
+- `plot_dataset.py`, `plot_some_samples.sh`, `figures/`: visual checks.
+- `examples/`: simple training notebooks (DeepLabV3).
+
+#### Using VSCode Remote Containers
+
+1. Clone this repository and open it in VSCode.
+2. Edit `.devcontainer/devcontainer.json` to mount the raw data, for example:
+   ```json
+   "mounts": ["source=/home/shared/deeprock_datasets/,target=${containerWorkspaceFolder}/data/,type=bind,readonly"],
+   ```
+3. Choose "Reopen in Container", then run the processing scripts or notebooks from the container terminal.
+
+> **Note:** The example notebooks are kept simple on purpose, to show that the datasets can be used to train models. Use default settings for models, training and evaluation as much as possible, and put advanced notebooks in a separate repository.
+
+---
+
+## Repository structure
+
+```text
+deeprock/                    # the benchmark package (see API.md)
+├── main.py                  # benchmark(): TASKS, PREDICTION_HEADS, ALGORITHMS registries
+├── cli.py                   # jsonargparse CLI + run_benchmark() wrapper
+├── algorithms/              # Algorithm base class, ERM, RSC
+├── model.py, model_bsds.py  # DeepRockModel (backbone + adapter + head), Thebe BSDS variant
+├── tasks/                   # task definitions: loss, metrics, evaluation protocol
+├── datamodules/             # datasets, dataloaders, subsets
+├── prediction_heads/        # linear, mlp, aspp, pup
+├── backbones/sfm.py         # SFM ViT backbone + adapter
+├── metadata.py, outputs.py  # config/run_info files, stdout/stderr copies
+└── utils/                   # readers, setup_bsds.py, ...
+eval_common.py               # shared runner for the eval_<backbone>.py scripts
+eval_deeplab.py, eval_sfm.py # benchmark protocol per backbone (--eval regular|fewshot)
+eval_toptop.sh, eval_{deeplab,sfm}_toptop.sh, submit_all_{deeplab,sfm}.sh   # Slurm
+algorithm_configs.yaml       # named algorithm configs
+sizes.yaml                   # few-shot subset sizes per task
+check_status.py, check_status*.sh             # experiment status tables
+test_deeprock.py, test_deeprock*.sh           # quick local tests
+tasks/                       # dataset download/processing scripts and example notebooks
+```
+
+---
 
 ## References
 
@@ -241,9 +560,10 @@ We perform a random train/val/test split at the cube level, resulting in 70 cube
 for automatic fault recognition. Data in Brief, 37:107219, 2021.
 [4] Yu An, Jiulin Guo, Qing Ye, Conrad Childs, John Walsh, and Ruihai Dong. Deep convolutional neural network
 for automatic fault recognition from 3d seismic datasets. Computers & Geosciences, 153:104776, 2021.
-[5] TGS. Tgs salt identification challenge, segment salt deposits beneath the earth’s surface, 2021
+[5] TGS. Tgs salt identification challenge, segment salt deposits beneath the earth's surface, 2021
 [6] Alaudah, Y., Michałowicz, P., Alfarraj, M. and AlRegib, G., 2019. A machine-learning benchmark for facies classification. Interpretation, 7(3), pp.SE175-SE187.
 [7] Hecker, N., Napoli, O.O., Astudillo, C.A., Navarro, J.P., Souza, A., Miranda, D., Villas, L.A. and Borin, E., 2023, October. Computing seismic attributes with deep-learning models. In 2023 International Symposium on Computer Architecture and High Performance Computing Workshops (SBAC-PADW) (pp. 31-35). IEEE.
 [8] Li, J., Wu, X. and Hu, Z., 2021. Deep learning for simultaneous seismic image super-resolution and denoising. IEEE Transactions on Geoscience and Remote Sensing, 60, pp.1-11.
 [9] Wang, G., Wu, X. and Zhang, W., 2025. cigChannel: a large-scale 3D seismic dataset with labeled paleochannels for advancing deep learning in seismic interpretation. Earth System Science Data, 17(7), pp.3447-3471.
+[10] Huang, Z., Wang, H., Xing, E.P. and Huang, D., 2020. Self-challenging improves cross-domain generalization. In ECCV 2020 (RSC).
 ```
