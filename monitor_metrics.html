@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepRock Training Monitor</title>
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f6f6f4;
+    --surface: #ffffff;
+    --surface-2: #fafaf9;
+    --ink: #191919;
+    --ink-2: #666666;
+    --ink-3: #8a8a8a;
+    --grid: #ececec;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --border-strong: rgba(11, 11, 11, 0.16);
+    --hover: rgba(11, 11, 11, 0.045);
+    --accent: #257de0;
+    --accent-wash: rgba(37, 125, 224, 0.10);
+    --good: #0aac23;
+    --good-ink: #006c10;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --plane: #0b0b0b; --surface: #191919; --surface-2: #1e1e1e;
+      --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+      --grid: #2a2a2a; --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10); --border-strong: rgba(255, 255, 255, 0.16);
+      --hover: rgba(255, 255, 255, 0.05);
+      --accent: #338ced; --accent-wash: rgba(51, 140, 237, 0.16);
+      --good: #0aac23; --good-ink: #53c556;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0b0b0b; --surface: #191919; --surface-2: #1e1e1e;
+    --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+    --grid: #2a2a2a; --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10); --border-strong: rgba(255, 255, 255, 0.16);
+    --hover: rgba(255, 255, 255, 0.05);
+    --accent: #338ced; --accent-wash: rgba(51, 140, 237, 0.16);
+    --good: #0aac23; --good-ink: #53c556;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--plane);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+
+  /* ---------- layout ---------- */
+  .app { display: grid; grid-template-columns: 320px 1fr; min-height: 100vh; }
+  aside {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    position: sticky; top: 0; height: 100vh; min-width: 0;
+  }
+  main { min-width: 0; padding: 20px 24px 48px; }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; max-height: 60vh; border-right: 0; border-bottom: 1px solid var(--border); }
+    main { padding: 16px; }
+  }
+
+  /* ---------- sidebar ---------- */
+  .brand { padding: 18px 18px 14px; border-bottom: 1px solid var(--border); }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .brand .logo { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--s1), var(--s3)); flex: none; }
+  .brand p { margin: 4px 0 0; color: var(--ink-2); font-size: 12.5px; }
+
+  .side-section { padding: 14px 18px 10px; }
+  .side-section + .side-section { border-top: 1px solid var(--border); }
+  .side-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
+  .side-title .count { text-transform: none; letter-spacing: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+  .roots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .root-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: flex; gap: 6px; }
+  .input {
+    flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; outline: none;
+  }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+  .btn {
+    height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--surface); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--ink); color: var(--surface); border-color: transparent; }
+  .btn.primary:hover { opacity: 0.88; background: var(--ink); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+  .btn.ghost:hover { background: var(--hover); color: var(--ink); }
+  .btn.icon { width: 30px; height: 30px; padding: 0; justify-content: center; }
+  .msg { font-size: 12px; color: var(--ink-2); margin-top: 6px; min-height: 0; }
+  .msg.error { color: #dc3c3d; }
+
+  .runs-wrap { flex: 1; overflow: auto; padding: 4px 10px 16px; }
+  .group-title { margin: 12px 8px 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .run {
+    display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start;
+    padding: 7px 8px; border-radius: 8px; cursor: pointer; user-select: none;
+  }
+  .run:hover { background: var(--hover); }
+  .run.selected { background: var(--accent-wash); }
+  .run.disabled { opacity: 0.45; cursor: not-allowed; }
+  .run .key { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--border-strong); margin-top: 1px; display: grid; place-items: center; }
+  .run.selected .key { border-color: transparent; }
+  .run .key svg { display: none; }
+  .run.selected .key svg { display: block; }
+  .run .name { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+  .run .meta { display: flex; gap: 8px; align-items: center; margin-top: 2px; font-size: 11.5px; color: var(--ink-2); }
+  .status { display: inline-flex; align-items: center; gap: 4px; }
+  .status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .status.training .dot { animation: pulse 1.6s ease-in-out infinite; }
+  .status.trained .dot, .status.evaluated .dot { background: var(--good); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .empty-side { color: var(--ink-2); font-size: 13px; padding: 12px 8px; }
+
+  /* ---------- toolbar ---------- */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
+  .toolbar .spacer { flex: 1; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .seg button { border: 0; background: transparent; height: 26px; padding: 0 10px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-size: 13px; }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .ctl { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+  .select {
+    height: 32px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center;
+    appearance: none; cursor: pointer; max-width: 100%;
+  }
+  .updated { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
+  .updated .live { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+  .updated .live.off { background: var(--axis); }
+
+  /* ---------- panes ---------- */
+  .panes { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 18px; }
+  @media (max-width: 700px) { .panes { grid-template-columns: 1fr; } }
+  .pane {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 14px 16px 12px; min-width: 0; transition: opacity 0.2s;
+  }
+  .pane.loading { opacity: 0.72; }
+  .pane-head { display: flex; align-items: flex-start; gap: 8px; }
+  .pane-title { flex: 1; min-width: 0; }
+  .pane-title h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pane-title .sub { font-size: 12.5px; color: var(--ink-2); margin-top: 1px; }
+  .pane-actions { display: flex; gap: 2px; align-items: center; }
+  .toggle { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid transparent; background: transparent; cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
+  .toggle:hover { background: var(--hover); color: var(--ink); }
+  .toggle[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 4px 0 10px;
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; max-width: 100%;
+  }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip button { width: 20px; height: 20px; border-radius: 50%; border: 0; background: transparent; cursor: pointer; color: var(--ink-2); display: grid; place-items: center; padding: 0; }
+  .chip button:hover { background: var(--hover); color: var(--ink); }
+  .chip svg.dash { flex: none; }
+  .add-metric { height: 28px; border-radius: 999px; font-size: 12.5px; padding: 0 28px 0 10px; border-style: dashed; background-position: right 10px center; max-width: 260px; }
+
+  .chart { position: relative; height: 300px; margin-top: 6px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .chart .placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--ink-2); font-size: 13px; padding: 0 24px; }
+  .chart .placeholder b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 5; min-width: 180px; max-width: 440px;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); padding: 9px 11px; font-size: 12.5px; opacity: 0; transition: opacity 0.08s;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip .tt-head { color: var(--ink-2); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .tooltip .tt-row { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; padding: 2px 0; }
+  .tooltip .tt-val { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tooltip .tt-lab { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tooltip .tt-step { color: var(--ink-3); }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+  .legend:has(.legend-row) { flex-direction: column; gap: 4px; }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; }
+  .legend .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+
+  .table-wrap { margin-top: 10px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+  th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--ink-2); }
+  th:first-child, td:first-child { text-align: left; }
+  tr:last-child td { border-bottom: 0; }
+
+  .new-pane {
+    border: 1.5px dashed var(--border-strong); border-radius: 14px; background: transparent; min-height: 140px;
+    display: grid; place-items: center; color: var(--ink-2); cursor: pointer; font-size: 14px;
+  }
+  .new-pane:hover { background: var(--hover); color: var(--ink); }
+  .welcome { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px; color: var(--ink-2); margin-bottom: 18px; }
+  .welcome h2 { color: var(--ink); margin: 0 0 6px; font-size: 17px; }
+  .welcome code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">
+      <h1><span class="logo" aria-hidden="true"></span>DeepRock monitor</h1>
+      <p>Training metrics from <code style="font-size:12px">train/metrics.csv</code></p>
+    </div>
+    <div class="side-section">
+      <div class="side-title">Log folders</div>
+      <div class="roots" id="roots"></div>
+      <form class="row" id="add-root-form" autocomplete="off">
+        <input class="input" id="add-root" placeholder="Add folder, e.g. logs_fewshot" aria-label="Add log folder">
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <div class="msg" id="root-msg"></div>
+    </div>
+    <div class="side-section" style="padding-bottom:6px">
+      <div class="side-title">Runs <span class="count" id="run-count"></span></div>
+      <div class="row">
+        <input class="input" id="filter" placeholder="Filter runs…" aria-label="Filter runs">
+        <button class="btn ghost" id="clear-sel" title="Deselect all runs">Clear</button>
+      </div>
+    </div>
+    <div class="runs-wrap" id="runs" role="listbox" aria-multiselectable="true" aria-label="Runs"></div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="X axis">
+        <button data-x="epoch" aria-pressed="true">Epoch (step)</button>
+        <button data-x="step" aria-pressed="false">Step</button>
+      </div>
+      <label class="ctl">Refresh
+        <select class="select" id="refresh">
+          <option value="0">Off</option>
+          <option value="5">5 s</option>
+          <option value="15">15 s</option>
+          <option value="30">30 s</option>
+          <option value="60">1 min</option>
+        </select>
+      </label>
+      <button class="btn" id="refresh-now" title="Reload runs and metrics now">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Refresh
+      </button>
+      <span class="updated" id="updated"><span class="live off"></span><span>Not loaded</span></span>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="copy-link" title="Copy a link to this view (runs and panes)">Copy link</button>
+      <button class="btn ghost" id="theme" title="Theme">Theme: auto</button>
+      <button class="btn primary" id="add-pane">
+        <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 1v10M1 6h10"/></svg>New pane
+      </button>
+    </div>
+    <div id="welcome"></div>
+    <div class="panes" id="panes"></div>
+  </main>
+</div>
+
+<script>
+"use strict";
+// ======================================================================
+// State
+// ======================================================================
+const MAX_RUNS = 8;                      // validated categorical palette size
+const DASHES = [[], [7, 4], [2, 3], [10, 4, 2, 4]];
+const STORE_KEY = "deeprock-monitor-v1";
+
+const state = {
+  runs: [],               // [{id, root, name, status, mtime}]
+  roots: [],
+  serverTime: null,
+  selected: [],           // run ids, selection order
+  slots: {},              // run id -> palette slot (0..7), stable while selected
+  data: {},               // run id -> {series: {metric: [[epoch, step, value]]}, mtime}
+  panes: [],              // [{id, metrics: [], log: false, table: false}]
+  xMode: "epoch",
+  refresh: 15,
+  theme: "auto",
+  filter: "",
+  lastUpdate: null,
+};
+let paneSeq = 1;
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (saved) {
+      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme"]) if (k in saved) state[k] = saved[k];
+      paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
+    }
+  } catch (e) { /* storage unavailable */ }
+  if (!state.panes.length) state.panes = [{ id: paneSeq++, metrics: [], log: false, table: false }];
+}
+function save() {
+  try {
+    const { selected, slots, panes, xMode, refresh, theme } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme }));
+  } catch (e) { /* ignore */ }
+}
+
+// ======================================================================
+// Helpers
+// ======================================================================
+const $ = (sel, root = document) => root.querySelector(sel);
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+const svgNS = "http://www.w3.org/2000/svg";
+function lineKey(color, dash, width = 18) {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", width); svg.setAttribute("height", 10); svg.classList.add("dash");
+  const line = document.createElementNS(svgNS, "line");
+  line.setAttribute("x1", 1); line.setAttribute("x2", width - 1); line.setAttribute("y1", 5); line.setAttribute("y2", 5);
+  line.setAttribute("stroke", color); line.setAttribute("stroke-width", 2.5); line.setAttribute("stroke-linecap", "round");
+  if (dash && dash.length) line.setAttribute("stroke-dasharray", dash.map(d => d * 0.8).join(" "));
+  svg.append(line);
+  return svg;
+}
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function slotColor(runId) { return cssVar(`--s${(state.slots[runId] ?? 0) + 1}`); }
+
+function fmtValue(v) {
+  if (v == null || !isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(3);
+  if (a >= 1000) return v.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return Number(v.toPrecision(5)).toString();
+}
+function fmtTick(v, step) {
+  const a = Math.abs(v);
+  if (a >= 1e4) {
+    const units = [[1e9, "B"], [1e6, "M"], [1e3, "K"]];
+    for (const [u, s] of units) if (a >= u) return `${+(v / u).toFixed(step / u < 1 ? 1 : 0)}${s}`;
+  }
+  if (a !== 0 && a < 1e-3) return v.toExponential(1);
+  const decimals = Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
+  return v.toFixed(decimals);
+}
+function niceTicks(min, max, count = 5) {
+  if (min === max) { const pad = Math.abs(min) * 0.1 || 1; min -= pad; max += pad; }
+  const raw = (max - min) / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+  const start = Math.floor(min / step) * step, end = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let t = start; t <= end + step * 1e-6; t += step) ticks.push(+t.toPrecision(12));
+  return { ticks, step, min: start, max: end };
+}
+function ago(seconds) {
+  if (seconds < 60) return "just now";
+  const m = seconds / 60;
+  if (m < 60) return `${Math.round(m)} min ago`;
+  const h = m / 60;
+  if (h < 48) return `${Math.round(h)} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
+
+// Short, distinct labels for the selected runs (drop path parts shared by all)
+function runLabels() {
+  const ids = state.selected;
+  const labels = {};
+  if (ids.length === 1) {
+    const run = state.runs.find(r => r.id === ids[0]);
+    labels[ids[0]] = run ? run.name : ids[0];
+    return labels;
+  }
+  const parts = ids.map(id => id.split("/"));
+  const sameLen = parts.every(p => p.length === parts[0].length);
+  for (let i = 0; i < ids.length; i++) {
+    let keep = parts[i];
+    if (sameLen) keep = parts[i].filter((seg, j) => !parts.every(p => p[j] === seg));
+    labels[ids[i]] = keep.length ? keep.join(" / ") : ids[i];
+  }
+  return labels;
+}
+
+// ======================================================================
+// Server (relative URLs: resolved against the page's own address, so the
+// monitor also works behind a proxy prefix such as /proxy/8050/)
+// ======================================================================
+async function api(path) {
+  const res = await fetch(path, { cache: "no-store" });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+let fetching = false;
+async function refreshAll() {
+  if (fetching) return;
+  fetching = true;
+  const slow = setTimeout(() => document.querySelectorAll(".pane").forEach(p => p.classList.add("loading")), 200);
+  try {
+    const runs = await api("api/runs");
+    state.runs = runs.runs; state.roots = runs.roots; state.serverTime = runs.time;
+    const known = new Set(state.runs.map(r => r.id));
+    const before = state.selected.length;
+    state.selected = state.selected.filter(id => known.has(id));
+    for (const id of Object.keys(state.slots)) if (!state.selected.includes(id)) delete state.slots[id];
+    if (state.selected.length) {
+      const qs = state.selected.map(id => "run=" + encodeURIComponent(id)).join("&");
+      const metrics = await api("api/metrics?" + qs);
+      for (const [id, d] of Object.entries(metrics.runs)) state.data[id] = d;
+    }
+    state.lastUpdate = Date.now();
+    if (before !== state.selected.length) save();
+    renderSidebar(); renderPanes(); renderUpdated();
+  } catch (e) {
+    renderUpdated(e.message);
+  } finally {
+    clearTimeout(slow);
+    document.querySelectorAll(".pane").forEach(p => p.classList.remove("loading"));
+    fetching = false;
+  }
+}
+let timer = null;
+function schedule() {
+  clearInterval(timer);
+  if (state.refresh > 0) timer = setInterval(refreshAll, state.refresh * 1000);
+  renderUpdated();
+}
+
+// ======================================================================
+// Sidebar
+// ======================================================================
+function toggleRun(id) {
+  const i = state.selected.indexOf(id);
+  if (i >= 0) {
+    state.selected.splice(i, 1);
+    delete state.slots[id];
+  } else {
+    if (state.selected.length >= MAX_RUNS) return;
+    const used = new Set(Object.values(state.slots));
+    let slot = 0; while (used.has(slot)) slot++;
+    state.slots[id] = slot;           // color follows the run, never its rank
+    state.selected.push(id);
+  }
+  save();
+  renderSidebar();
+  if (i < 0 && !state.data[id]) refreshAll(); else renderPanes();
+}
+
+function renderSidebar() {
+  const roots = $("#roots");
+  roots.replaceChildren(...(state.roots.length
+    ? state.roots.map(r => el("span", { class: "root-chip", title: r, text: r }))
+    : [el("span", { class: "msg", text: "No folder yet" })]));
+
+  const filter = state.filter.toLowerCase();
+  const list = $("#runs");
+  const scroll = list.scrollTop;
+  const runs = state.runs.filter(r => !filter || r.id.toLowerCase().includes(filter));
+  $("#run-count").textContent = `${state.selected.length}/${MAX_RUNS} selected · ${state.runs.length} runs`;
+  if (!runs.length) {
+    list.replaceChildren(el("div", { class: "empty-side", text: state.runs.length ? "No run matches the filter." : "No run with train/metrics.csv found in these folders." }));
+    return;
+  }
+  const full = state.selected.length >= MAX_RUNS;
+  const nodes = [];
+  let lastRoot = null;
+  for (const run of runs) {
+    if (run.root !== lastRoot) { nodes.push(el("div", { class: "group-title", title: run.root, text: run.root })); lastRoot = run.root; }
+    const sel = state.selected.includes(run.id);
+    const key = el("span", { class: "key" });
+    if (sel) {
+      key.style.background = slotColor(run.id);
+      const check = document.createElementNS(svgNS, "svg");
+      check.setAttribute("width", 12); check.setAttribute("height", 12); check.setAttribute("viewBox", "0 0 12 12");
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M2.5 6.2l2.3 2.3 4.7-5"); path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "#fff"); path.setAttribute("stroke-width", "1.8"); path.setAttribute("stroke-linecap", "round");
+      check.append(path); key.append(check);
+    }
+    const age = state.serverTime ? ago(state.serverTime - run.mtime) : "";
+    const statusLabel = { training: "training", trained: "trained", evaluated: "evaluated" }[run.status] || run.status;
+    const meta = el("div", { class: "meta" },
+      el("span", { class: `status ${run.status}` }, el("span", { class: "dot" }), el("span", { text: statusLabel })),
+      el("span", { text: `updated ${age}` }));
+    const disabled = !sel && full;
+    nodes.push(el("div", {
+      class: `run${sel ? " selected" : ""}${disabled ? " disabled" : ""}`, role: "option", "aria-selected": String(sel),
+      tabindex: "0", title: disabled ? `At most ${MAX_RUNS} runs can be compared` : run.id,
+      onclick: () => !disabled && toggleRun(run.id),
+      onkeydown: e => { if ((e.key === " " || e.key === "Enter") && !disabled) { e.preventDefault(); toggleRun(run.id); } },
+    }, key, el("div", {}, pathName(run.name), meta)));
+  }
+  list.replaceChildren(...nodes);
+  list.scrollTop = scroll;
+}
+
+// Run name with line-break opportunities after each "/" (text nodes only)
+function pathName(name) {
+  const node = el("div", { class: "name" });
+  name.split("/").forEach((part, i, all) => {
+    node.append(document.createTextNode(part + (i < all.length - 1 ? "/" : "")));
+    if (i < all.length - 1) node.append(document.createElement("wbr"));
+  });
+  return node;
+}
+
+function renderUpdated(error) {
+  const box = $("#updated");
+  const live = el("span", { class: `live${state.refresh > 0 && !error ? "" : " off"}` });
+  let text;
+  if (error) text = `Error: ${error}`;
+  else if (!state.lastUpdate) text = "Loading…";
+  else text = `Updated ${new Date(state.lastUpdate).toLocaleTimeString()}` + (state.refresh > 0 ? ` · every ${state.refresh}s` : " · auto-refresh off");
+  box.replaceChildren(live, el("span", { text }));
+}
+
+// ======================================================================
+// Panes
+// ======================================================================
+function availableMetrics() {
+  const names = new Set();
+  for (const id of state.selected) for (const m of Object.keys(state.data[id]?.series || {})) names.add(m);
+  return [...names].sort((a, b) => {
+    const order = m => (m.startsWith("train") ? 0 : m.startsWith("val") ? 1 : m.startsWith("test") ? 2 : 3);
+    return order(a) - order(b) || a.localeCompare(b);
+  });
+}
+function groupOf(metric) {
+  const p = metric.split(/[_/]/)[0];
+  return ["train", "val", "test", "epoch"].includes(p) ? p : "other";
+}
+
+function paneSeries(pane) {
+  const labels = runLabels();
+  const out = [];
+  pane.metrics.forEach((metric, mi) => {
+    for (const id of state.selected) {
+      const pts = state.data[id]?.series?.[metric];
+      if (!pts || !pts.length) continue;
+      const label = pane.metrics.length > 1
+        ? (state.selected.length > 1 ? `${labels[id]} · ${metric}` : metric)
+        : labels[id];
+      out.push({ runId: id, metric, label, color: slotColor(id), dash: DASHES[mi % DASHES.length], points: pts });
+    }
+  });
+  return out;
+}
+
+// x position of each point: epoch mode spreads several points of one epoch
+// (step-level logs) over [epoch, epoch + 1) by step; one point per epoch sits at the epoch.
+function computeX(series) {
+  for (const s of series) {
+    if (state.xMode === "step") { s.xy = s.points.filter(p => p[1] != null).map(p => ({ x: p[1], y: p[2], e: p[0], s: p[1] })); continue; }
+    const byEpoch = new Map();
+    for (const p of s.points) if (p[0] != null) { if (!byEpoch.has(p[0])) byEpoch.set(p[0], []); byEpoch.get(p[0]).push(p); }
+    s.xy = [];
+    for (const [epoch, pts] of byEpoch) {
+      if (pts.length === 1) { s.xy.push({ x: epoch, y: pts[0][2], e: epoch, s: pts[0][1] }); continue; }
+      const steps = pts.map(p => p[1] ?? 0), lo = Math.min(...steps), hi = Math.max(...steps);
+      for (const p of pts) s.xy.push({ x: epoch + (hi > lo ? ((p[1] ?? 0) - lo) / (hi - lo + 1) : 0), y: p[2], e: epoch, s: p[1] });
+    }
+    s.xy.sort((a, b) => a.x - b.x);
+  }
+}
+
+function renderPanes() {
+  const panesEl = $("#panes");
+  const welcome = $("#welcome");
+  if (!state.selected.length) {
+    welcome.replaceChildren(el("div", { class: "welcome" },
+      el("h2", { text: state.runs.length ? "Select runs to monitor" : "No runs found yet" }),
+      el("div", { text: state.runs.length
+        ? `Pick up to ${MAX_RUNS} runs in the sidebar. Each pane plots the metrics you add to it, for every selected run.`
+        : "Add a log folder in the sidebar (the folder that contains your experiments)." })));
+  } else welcome.replaceChildren();
+
+  const metrics = availableMetrics();
+  // default first pane: losses
+  if (state.panes.length === 1 && !state.panes[0].metrics.length && metrics.length) {
+    state.panes[0].metrics = ["train_loss", "val_loss"].filter(m => metrics.includes(m));
+    if (!state.panes[0].metrics.length) state.panes[0].metrics = [metrics[0]];
+    save();
+  }
+
+  const nodes = state.panes.map(pane => renderPane(pane, metrics));
+  nodes.push(el("button", { class: "new-pane", onclick: addPane }, el("span", { text: "+ New pane" })));
+  panesEl.replaceChildren(...nodes);
+  for (const pane of state.panes) drawPane(pane);
+}
+
+function renderPane(pane, metrics) {
+  const series = paneSeries(pane);
+  const title = pane.metrics.length ? pane.metrics.join(", ") : "Empty pane";
+  const sub = pane.metrics.length
+    ? `${state.selected.length} run${state.selected.length === 1 ? "" : "s"} · x: ${state.xMode === "epoch" ? "epoch (step)" : "step"}${pane.log ? " · log scale" : ""}`
+    : "Add a metric below";
+
+  const chips = el("div", { class: "chips" });
+  pane.metrics.forEach((m, mi) => {
+    chips.append(el("span", { class: "chip", title: m },
+      pane.metrics.length > 1 ? lineKey(cssVar("--ink-2"), DASHES[mi % DASHES.length], 16) : null,
+      el("span", { text: m }),
+      el("button", { title: `Remove ${m}`, "aria-label": `Remove ${m}`, onclick: () => { pane.metrics.splice(mi, 1); save(); renderPanes(); } }, xIcon())));
+  });
+  const options = metrics.filter(m => !pane.metrics.includes(m));
+  const select = el("select", { class: "select add-metric", "aria-label": "Add metric",
+    onchange: e => { if (e.target.value) { pane.metrics.push(e.target.value); save(); renderPanes(); } } });
+  select.append(el("option", { value: "", text: options.length ? "+ Add metric" : (metrics.length ? "All metrics added" : "No metrics (select runs)") }));
+  const groups = {};
+  for (const m of options) (groups[groupOf(m)] ||= []).push(m);
+  for (const [g, ms] of Object.entries(groups)) {
+    const og = el("optgroup", { label: g });
+    for (const m of ms) og.append(el("option", { value: m, text: m }));
+    select.append(og);
+  }
+  chips.append(select);
+
+  const chart = el("div", { class: "chart", id: `chart-${pane.id}` },
+    el("canvas", { role: "img", "aria-label": `${title} over ${state.xMode}` }),
+    el("div", { class: "tooltip", "aria-hidden": "true" }));
+
+  const legend = el("div", { class: "legend" });
+  const runsShown = [...new Set(series.map(s => s.runId))];
+  const metricsShown = pane.metrics.filter(m => series.some(s => s.metric === m));
+  if (series.length >= 2 && runsShown.length > 1 && metricsShown.length > 1) {
+    // color = run, dash = metric: one key per run + one per metric
+    const labels = runLabels();
+    const runRow = el("div", { class: "legend-row" });
+    for (const id of runsShown) runRow.append(el("span", { class: "item", title: id }, lineKey(slotColor(id), []), el("span", { text: labels[id] })));
+    const metricRow = el("div", { class: "legend-row" });
+    for (const m of metricsShown) metricRow.append(el("span", { class: "item", title: m }, lineKey(cssVar("--ink-2"), DASHES[pane.metrics.indexOf(m) % DASHES.length]), el("span", { text: m })));
+    legend.append(runRow, metricRow);
+  } else if (series.length >= 2) {
+    for (const s of series) legend.append(el("span", { class: "item", title: `${s.runId} · ${s.metric}` }, lineKey(s.color, s.dash), el("span", { text: s.label })));
+  }
+
+  const card = el("section", { class: "pane", "aria-label": title },
+    el("div", { class: "pane-head" },
+      el("div", { class: "pane-title" }, el("h2", { text: title, title }), el("div", { class: "sub", text: sub })),
+      el("div", { class: "pane-actions" },
+        el("button", { class: "toggle", "aria-pressed": String(pane.log), title: "Logarithmic y axis", onclick: () => { pane.log = !pane.log; save(); renderPanes(); }, text: "Log y" }),
+        el("button", { class: "toggle", "aria-pressed": String(pane.table), title: "Show the values as a table", onclick: () => { pane.table = !pane.table; save(); renderPanes(); }, text: "Table" }),
+        el("button", { class: "btn ghost icon", title: "Remove pane", "aria-label": "Remove pane", onclick: () => removePane(pane.id) }, xIcon()))),
+    chips, chart, legend);
+  if (pane.table && series.length) card.append(renderTable(series));
+  return card;
+}
+
+function xIcon() {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 10); svg.setAttribute("height", 10); svg.setAttribute("viewBox", "0 0 10 10");
+  const p = document.createElementNS(svgNS, "path");
+  p.setAttribute("d", "M2 2l6 6M8 2l-6 6"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1.6"); p.setAttribute("stroke-linecap", "round");
+  svg.append(p);
+  return svg;
+}
+
+function renderTable(series) {
+  computeX(series);
+  const rows = new Map();   // key epoch|step -> {e, s, vals}
+  series.forEach((s, si) => {
+    for (const p of s.xy) {
+      const key = `${p.e}|${p.s}`;
+      if (!rows.has(key)) rows.set(key, { e: p.e, s: p.s, x: p.x, vals: {} });
+      rows.get(key).vals[si] = p.y;
+    }
+  });
+  const sorted = [...rows.values()].sort((a, b) => (a.s ?? 0) - (b.s ?? 0) || (a.e ?? 0) - (b.e ?? 0));
+  const thead = el("tr", {}, el("th", { text: "epoch (step)" }), ...series.map(s => el("th", { title: s.label, text: s.label.length > 28 ? s.label.slice(0, 27) + "…" : s.label })));
+  const body = sorted.map(r => el("tr", {}, el("td", { text: `${r.e ?? "–"} (${r.s ?? "–"})` }), ...series.map((s, si) => el("td", { text: fmtValue(r.vals[si]) }))));
+  return el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, thead), el("tbody", {}, ...body)));
+}
+
+function addPane() {
+  state.panes.push({ id: paneSeq++, metrics: [], log: false, table: false });
+  save(); renderPanes();
+  const last = $("#panes").children[state.panes.length - 1];
+  if (last) last.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function removePane(id) {
+  state.panes = state.panes.filter(p => p.id !== id);
+  save(); renderPanes();
+}
+
+// ======================================================================
+// Chart (canvas)
+// ======================================================================
+function drawPane(pane) {
+  const container = document.getElementById(`chart-${pane.id}`);
+  if (!container) return;
+  const canvas = container.querySelector("canvas");
+  const tooltip = container.querySelector(".tooltip");
+  container.querySelectorAll(".placeholder").forEach(n => n.remove());
+
+  const series = paneSeries(pane);
+  computeX(series);
+  const drawable = series.filter(s => s.xy.length);
+  if (!pane.metrics.length || !drawable.length) {
+    const msg = !state.selected.length ? ["No runs selected", "Pick runs in the sidebar."]
+      : !pane.metrics.length ? ["No metric yet", "Use “+ Add metric” above to plot one."]
+      : ["No data yet", "The selected runs have no values for this metric (yet)."];
+    container.append(el("div", { class: "placeholder" }, el("div", {}, el("b", { text: msg[0] }), el("span", { text: msg[1] }))));
+    const ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.onpointermove = canvas.onpointerleave = null;
+    return;
+  }
+
+  // log scale only with positive values
+  let logScale = pane.log;
+  if (logScale && drawable.some(s => s.xy.some(p => p.y <= 0))) {
+    logScale = false;
+    container.parentElement.querySelector(".pane-title .sub").textContent += " (log scale needs positive values)";
+  }
+  const ty = v => (logScale ? Math.log10(v) : v);
+
+  const dpr = window.devicePixelRatio || 1;
+  const W = container.clientWidth, H = container.clientHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const font = getComputedStyle(document.body).fontFamily;
+  const colors = { surface: cssVar("--surface"), ink: cssVar("--ink"), ink2: cssVar("--ink-2"), grid: cssVar("--grid"), axis: cssVar("--axis") };
+
+  // domains
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const s of drawable) for (const p of s.xy) {
+    xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x);
+    ymin = Math.min(ymin, ty(p.y)); ymax = Math.max(ymax, ty(p.y));
+  }
+  const yt = niceTicks(ymin, ymax, 5);
+  if (xmin === xmax) { xmin -= 0.5; xmax += 0.5; }
+
+  // y labels & margins
+  ctx.font = `12px ${font}`;
+  const yLabel = t => logScale ? fmtValue(Math.pow(10, t)) : fmtTick(t, yt.step);
+  const yLabelW = Math.max(...yt.ticks.map(t => ctx.measureText(yLabel(t)).width));
+
+  // direct end labels: <= 4 series, only if they do not collide
+  let endLabels = null;
+  const maxLabelW = 150;
+  if (drawable.length >= 2 && drawable.length <= 4) {
+    const short = s => { let t = s.label; while (ctx.measureText(t).width > maxLabelW && t.length > 4) t = t.slice(0, -2); return t === s.label ? t : t.slice(0, -1) + "…"; };
+    endLabels = drawable.map(s => ({ s, text: short(s), last: s.xy[s.xy.length - 1] }));
+  }
+  const right = endLabels ? Math.min(maxLabelW, Math.max(...endLabels.map(l => ctx.measureText(l.text).width))) + 22 : 16;
+  const m = { top: 12, right, bottom: 40, left: Math.ceil(yLabelW) + 14 };
+  const pw = Math.max(10, W - m.left - m.right), ph = Math.max(10, H - m.top - m.bottom);
+  const X = x => m.left + ((x - xmin) / (xmax - xmin)) * pw;
+  const Y = v => m.top + (1 - (ty(v) - yt.min) / (yt.max - yt.min)) * ph;
+  const Yt = t => m.top + (1 - (t - yt.min) / (yt.max - yt.min)) * ph;
+
+  // check end-label collisions
+  if (endLabels) {
+    const ys = endLabels.map(l => Y(l.last.y)).sort((a, b) => a - b);
+    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < 15) { endLabels = null; break; }
+  }
+
+  // x ticks
+  let xticks;
+  if (state.xMode === "epoch") {
+    const span = Math.ceil(xmax) - Math.floor(xmin);
+    const maxTicks = Math.max(2, Math.floor(pw / 70));
+    const stepE = Math.max(1, niceTicks(0, span, Math.min(maxTicks, span || 1)).step);
+    xticks = [];
+    for (let e = Math.ceil(xmin / stepE) * stepE; e <= xmax + 1e-9; e += stepE) xticks.push(Math.round(e));
+  } else {
+    xticks = niceTicks(xmin, xmax, Math.max(2, Math.floor(pw / 90))).ticks.filter(t => t >= xmin - 1e-9 && t <= xmax + 1e-9);
+  }
+  // epoch -> step, shown when every series agrees on the epoch's last step
+  const epochStep = e => {
+    const steps = new Set();
+    for (const s of drawable) {
+      const pts = s.xy.filter(p => p.e === e && p.s != null);
+      if (pts.length) steps.add(Math.max(...pts.map(p => p.s)));
+    }
+    return steps.size === 1 ? [...steps][0] : null;
+  };
+  const xLabel = t => {
+    if (state.xMode === "step") return fmtTick(t, 1);
+    const s = epochStep(t);
+    return s != null ? `${t} (${s})` : `${t}`;
+  };
+
+  function draw(hoverX) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+    // grid & y labels
+    ctx.font = `12px ${font}`; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+    for (const t of yt.ticks) {
+      const y = Math.round(Yt(t)) + 0.5;
+      ctx.strokeStyle = colors.grid; ctx.lineWidth = 1; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(m.left, y); ctx.lineTo(m.left + pw, y); ctx.stroke();
+      ctx.fillStyle = colors.ink2; ctx.fillText(yLabel(t), m.left - 8, y);
+    }
+    // baseline
+    ctx.strokeStyle = colors.axis; ctx.beginPath();
+    ctx.moveTo(m.left, Math.round(m.top + ph) + 0.5); ctx.lineTo(m.left + pw, Math.round(m.top + ph) + 0.5); ctx.stroke();
+    // x labels
+    ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = colors.ink2;
+    let lastRight = -Infinity;
+    for (const t of xticks) {
+      const x = X(t), text = xLabel(t), w = ctx.measureText(text).width;
+      if (x - w / 2 < lastRight + 8) continue;
+      ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, m.top + ph); ctx.lineTo(Math.round(x) + 0.5, m.top + ph + 4); ctx.stroke();
+      ctx.fillText(text, x, m.top + ph + 8);
+      lastRight = x + w / 2;
+    }
+    ctx.fillStyle = colors.ink2; ctx.textAlign = "right";
+    ctx.fillText(state.xMode === "epoch" ? "epoch (step)" : "step", m.left + pw, m.top + ph + 24);
+
+    // crosshair
+    if (hoverX != null) {
+      ctx.strokeStyle = colors.axis; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.round(X(hoverX)) + 0.5, m.top); ctx.lineTo(Math.round(X(hoverX)) + 0.5, m.top + ph); ctx.stroke();
+    }
+
+    // lines
+    ctx.save();
+    ctx.beginPath(); ctx.rect(m.left - 6, m.top - 6, pw + 12, ph + 12); ctx.clip();
+    for (const s of drawable) {
+      ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.setLineDash(s.dash);
+      ctx.beginPath();
+      s.xy.forEach((p, i) => (i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // end markers (and lone points) with a surface ring
+    for (const s of drawable) {
+      const last = s.xy[s.xy.length - 1];
+      dot(X(last.x), Y(last.y), s.color);
+      if (s.xy.length === 1) continue;
+    }
+    // hover markers
+    if (hoverX != null) for (const s of drawable) {
+      const p = nearest(s.xy, hoverX);
+      if (p && Math.abs(p.x - hoverX) <= snapTolerance) dot(X(p.x), Y(p.y), s.color, 4.5);
+    }
+    ctx.restore();
+
+    // direct end labels
+    if (endLabels) {
+      ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = `12px ${font}`; ctx.fillStyle = colors.ink2;
+      for (const l of endLabels) ctx.fillText(l.text, X(l.last.x) + 10, Y(l.last.y));
+    }
+  }
+  function dot(x, y, color, r = 4) {
+    ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fillStyle = colors.surface; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+  }
+
+  // snapping: all x positions
+  const allX = [...new Set(drawable.flatMap(s => s.xy.map(p => p.x)))].sort((a, b) => a - b);
+  const gaps = allX.slice(1).map((x, i) => x - allX[i]).filter(g => g > 0);
+  const snapTolerance = gaps.length ? Math.max(Math.min(...gaps) / 2, 1e-9) * 1.0001 : Infinity;
+  function nearest(xy, x) {
+    let lo = 0, hi = xy.length - 1;
+    if (hi < 0) return null;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xy[mid].x < x) lo = mid; else hi = mid; }
+    return Math.abs(xy[lo].x - x) <= Math.abs(xy[hi].x - x) ? xy[lo] : xy[hi];
+  }
+
+  draw(null);
+
+  canvas.onpointermove = ev => {
+    const rect = canvas.getBoundingClientRect();
+    const px = ev.clientX - rect.left, py = ev.clientY - rect.top;
+    if (px < m.left - 10 || px > m.left + pw + 10 || py < m.top - 10 || py > m.top + ph + 10) { hide(); return; }
+    const x = xmin + ((px - m.left) / pw) * (xmax - xmin);
+    let best = allX[0];
+    for (const v of allX) if (Math.abs(v - x) < Math.abs(best - x)) best = v;
+    draw(best);
+    // tooltip
+    const rows = [];
+    let head = null;
+    for (const s of drawable) {
+      const p = nearest(s.xy, best);
+      const hit = p && Math.abs(p.x - best) <= snapTolerance ? p : null;
+      if (hit && !head) head = hit;
+      rows.push({ s, p: hit });
+    }
+    tooltip.replaceChildren(el("div", { class: "tt-head", text: head ? (state.xMode === "epoch" ? `Epoch ${head.e} (step ${head.s})` : `Step ${head.s} (epoch ${head.e})`) : "" }));
+    for (const { s, p } of rows) {
+      const extra = p && head && p.s !== head.s ? ` · step ${p.s}` : "";
+      tooltip.append(el("div", { class: "tt-row" }, lineKey(s.color, s.dash, 16),
+        el("span", { class: "tt-val", text: p ? fmtValue(p.y) : "–" }),
+        el("span", { class: "tt-lab", title: s.label }, document.createTextNode(s.label), el("span", { class: "tt-step", text: extra }))));
+    }
+    tooltip.classList.add("show");
+    const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+    let left = X(best) + 14;
+    if (left + tw > W) left = X(best) - tw - 14;
+    tooltip.style.left = `${Math.max(0, left)}px`;
+    tooltip.style.top = `${Math.min(Math.max(0, py - th / 2), H - th)}px`;
+  };
+  const hide = () => { tooltip.classList.remove("show"); draw(null); };
+  canvas.onpointerleave = hide;
+}
+
+// ======================================================================
+// Wiring
+// ======================================================================
+function applyTheme() {
+  if (state.theme === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", state.theme);
+  $("#theme").textContent = `Theme: ${state.theme}`;
+}
+
+// A view can be given in the URL (also what "Copy link" produces):
+//   ?run=<run id>&run=<run id>&pane=train_loss,val_loss&pane=val_miou-macro&x=epoch
+function loadFromUrl() {
+  const q = new URLSearchParams(location.search);
+  const runs = q.getAll("run");
+  if (runs.length) {
+    state.selected = []; state.slots = {};
+    runs.slice(0, MAX_RUNS).forEach((id, i) => { state.selected.push(id); state.slots[id] = i; });
+  }
+  const panes = q.getAll("pane");
+  if (panes.length) state.panes = panes.map(p => ({ id: paneSeq++, metrics: p.split(",").filter(Boolean), log: false, table: false }));
+  if (["epoch", "step"].includes(q.get("x"))) state.xMode = q.get("x");
+  if (runs.length || panes.length) save();
+}
+function viewUrl() {
+  const q = new URLSearchParams();
+  for (const id of state.selected) q.append("run", id);
+  for (const p of state.panes) if (p.metrics.length) q.append("pane", p.metrics.join(","));
+  q.set("x", state.xMode);
+  return `${location.origin}${location.pathname}?${q}`;
+}
+
+function init() {
+  load();
+  loadFromUrl();
+  applyTheme();
+  $("#refresh").value = String(state.refresh);
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.x === state.xMode)));
+
+  document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+    state.xMode = b.dataset.x; save();
+    document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    renderPanes();
+  }));
+  $("#refresh").addEventListener("change", e => { state.refresh = +e.target.value; save(); schedule(); });
+  $("#refresh-now").addEventListener("click", refreshAll);
+  $("#copy-link").addEventListener("click", async () => {
+    const url = viewUrl();
+    try { await navigator.clipboard.writeText(url); $("#copy-link").textContent = "Link copied"; }
+    catch (e) { window.prompt("Link to this view", url); }
+    setTimeout(() => { $("#copy-link").textContent = "Copy link"; }, 1600);
+  });
+  $("#add-pane").addEventListener("click", addPane);
+  $("#theme").addEventListener("click", () => {
+    state.theme = { auto: "light", light: "dark", dark: "auto" }[state.theme] || "auto";
+    save(); applyTheme(); renderSidebar(); renderPanes();
+  });
+  $("#filter").addEventListener("input", e => { state.filter = e.target.value; renderSidebar(); });
+  $("#clear-sel").addEventListener("click", () => { state.selected = []; state.slots = {}; save(); renderSidebar(); renderPanes(); });
+  $("#add-root-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const input = $("#add-root"), msg = $("#root-msg");
+    const path = input.value.trim();
+    if (!path) return;
+    try {
+      const r = await api("api/add_root?path=" + encodeURIComponent(path));
+      msg.className = "msg"; msg.textContent = `Added ${r.root}`; input.value = "";
+      refreshAll();
+    } catch (err) { msg.className = "msg error"; msg.textContent = err.message; }
+  });
+
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { renderSidebar(); renderPanes(); });
+  let resizeTimer;
+  new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.panes.forEach(drawPane), 60); }).observe($("#panes"));
+
+  renderPanes();
+  refreshAll();
+  schedule();
+}
+init();
+</script>
+</body>
+</html>

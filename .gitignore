@@ -215,6 +215,8 @@ data_2/
 *.pth
 *.pkl
 *.html
+# ...except the training monitor page (served by monitor_metrics.py)
+!monitor_metrics.html
 tasks/channel_identification/cigChannel/check_data.ipynb
 utils/logs/
 *logs*/

@@ -196,6 +196,13 @@ def make_handler(store: MetricsStore):
                 else:
                     url_path = path
                 if url_path == "/":
+                    if not HTML_FILE.is_file():
+                        msg = (
+                            f"Page not found: {HTML_FILE.name} must be next to monitor_metrics.py "
+                            f"({HTML_FILE.parent}). Commit it and pull on this machine, or copy it there."
+                        )
+                        self._send(HTTPStatus.INTERNAL_SERVER_ERROR, msg.encode("utf-8"), "text/plain; charset=utf-8")
+                        return
                     self._send(HTTPStatus.OK, HTML_FILE.read_bytes(), "text/html; charset=utf-8")
                 elif url_path == "/api/runs":
                     runs = store.scan()
