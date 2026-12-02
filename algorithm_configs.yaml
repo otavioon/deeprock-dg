@@ -34,6 +34,15 @@ erm_fixed:
   batch_size_finder: false
   reduce_lr_on_plateau: false
 
+rsc_fixed:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
 # Example with options:
 # erm_bs256_patience10:
 #   algorithm: erm
