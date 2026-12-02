@@ -246,6 +246,15 @@
       <p>Training metrics from <code style="font-size:12px">train/metrics.csv</code></p>
     </div>
     <div class="side-section">
+      <div class="side-title">Views <span class="count" id="view-count"></span></div>
+      <div class="row">
+        <select class="select" id="view-select" aria-label="Load a saved view" style="flex:1;min-width:0"></select>
+        <button class="btn" id="view-save" title="Save the current log folders, runs and panes as a view">Save</button>
+        <button class="btn ghost icon" id="view-delete" title="Delete the selected view" aria-label="Delete the selected view"></button>
+      </div>
+      <div class="msg" id="view-msg"></div>
+    </div>
+    <div class="side-section">
       <div class="side-title">Log folders</div>
       <div class="roots" id="roots"></div>
       <form class="row" id="add-root-form" autocomplete="off">
@@ -318,6 +327,7 @@ const state = {
   data: {},               // run id -> {series: {metric: [[epoch, step, value]]}, mtime}
   panes: [],              // [{id, metrics: [], log, table, wide, height}]
   hover: "tooltip",       // hover readout: "tooltip" | "below" | "off"
+  currentView: null,      // name of the saved view last loaded/saved
   xMode: "epoch",
   refresh: 15,
   theme: "auto",
@@ -330,7 +340,7 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (saved) {
-      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover"]) if (k in saved) state[k] = saved[k];
+      for (const k of ["selected", "slots", "panes", "xMode", "refresh", "theme", "hover", "currentView"]) if (k in saved) state[k] = saved[k];
       paneSeq = Math.max(1, ...state.panes.map(p => p.id + 1));
     }
   } catch (e) { /* storage unavailable */ }
@@ -341,8 +351,8 @@ function newPane() { return { id: paneSeq++, metrics: [], log: false, table: fal
 
 function save() {
   try {
-    const { selected, slots, panes, xMode, refresh, theme, hover } = state;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover }));
+    const { selected, slots, panes, xMode, refresh, theme, hover, currentView } = state;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ selected, slots, panes, xMode, refresh, theme, hover, currentView }));
   } catch (e) { /* ignore */ }
 }
 
@@ -1046,6 +1056,110 @@ function applyTheme() {
   btn.replaceChildren(svg);
 }
 
+// ----------------------------------------------------------------------
+// Saved views (stored by the server in monitor_views.json)
+// ----------------------------------------------------------------------
+let savedViews = [];
+
+async function apiPost(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function viewMessage(text, error = false) {
+  const msg = $("#view-msg");
+  msg.className = error ? "msg error" : "msg";
+  msg.textContent = text;
+}
+
+function captureView() {
+  return {
+    roots: [...state.roots],
+    runs: [...state.selected],
+    slots: { ...state.slots },
+    panes: state.panes.map(({ id, ...pane }) => ({ ...pane })),
+    x: state.xMode,
+    hover: state.hover,
+  };
+}
+
+function renderViews() {
+  const select = $("#view-select");
+  select.replaceChildren(el("option", { value: "", text: savedViews.length ? "Load a view…" : "No saved views" }));
+  for (const v of savedViews) {
+    const runs = (v.runs || []).length, panes = (v.panes || []).length;
+    select.append(el("option", { value: v.name, text: `${v.name}  (${runs} run${runs === 1 ? "" : "s"}, ${panes} pane${panes === 1 ? "" : "s"})` }));
+  }
+  select.value = savedViews.some(v => v.name === state.currentView) ? state.currentView : "";
+  $("#view-count").textContent = savedViews.length ? `${savedViews.length} saved` : "";
+  $("#view-delete").disabled = !select.value;
+}
+
+async function loadViews() {
+  try { savedViews = (await api("api/views")).views; renderViews(); }
+  catch (e) { viewMessage(`Could not load views: ${e.message}`, true); }
+}
+
+async function saveView() {
+  const name = (window.prompt("Save the current folders, runs and panes as view:", state.currentView || "") || "").trim();
+  if (!name) return;
+  if (savedViews.some(v => v.name === name) && name !== state.currentView && !window.confirm(`Replace the view "${name}"?`)) return;
+  try {
+    savedViews = (await apiPost("api/views", { name, view: captureView() })).views;
+    state.currentView = name; save(); renderViews();
+    viewMessage(`Saved view "${name}"`);
+  } catch (e) { viewMessage(`Could not save: ${e.message}`, true); }
+}
+
+async function deleteView() {
+  const name = $("#view-select").value;
+  if (!name || !window.confirm(`Delete the view "${name}"?`)) return;
+  try {
+    savedViews = (await apiPost("api/delete_view", { name })).views;
+    if (state.currentView === name) { state.currentView = null; save(); }
+    renderViews(); viewMessage(`Deleted view "${name}"`);
+  } catch (e) { viewMessage(`Could not delete: ${e.message}`, true); }
+}
+
+async function applyView(name) {
+  const view = savedViews.find(v => v.name === name);
+  if (!view) return;
+  // log folders first, so the view's runs can be found
+  const missingRoots = [];
+  for (const root of view.roots || []) {
+    if (state.roots.includes(root)) continue;
+    try { await api("api/add_root?path=" + encodeURIComponent(root)); }
+    catch (e) { missingRoots.push(root); }
+  }
+  state.selected = []; state.slots = {};
+  for (const id of (view.runs || []).slice(0, MAX_RUNS)) {
+    const used = new Set(Object.values(state.slots));
+    const wanted = view.slots?.[id];
+    let slot = Number.isInteger(wanted) && !used.has(wanted) ? wanted : 0;
+    while (used.has(slot)) slot++;
+    state.slots[id] = slot; state.selected.push(id);
+  }
+  state.panes = (view.panes || []).map(p => ({ ...newPane(), ...p, id: paneSeq++ }));
+  if (!state.panes.length) state.panes = [newPane()];
+  if (["epoch", "step"].includes(view.x)) state.xMode = view.x;
+  if (["tooltip", "below", "off"].includes(view.hover)) state.hover = view.hover;
+  state.currentView = name;
+  save(); syncToolbar(); renderViews();
+  await refreshAll();
+  const missingRuns = (view.runs || []).filter(id => !state.runs.some(r => r.id === id));
+  const problems = [];
+  if (missingRoots.length) problems.push(`folder(s) not found: ${missingRoots.join(", ")}`);
+  if (missingRuns.length) problems.push(`${missingRuns.length} run(s) not found`);
+  viewMessage(problems.length ? `Loaded "${name}" — ${problems.join("; ")}` : `Loaded view "${name}"`, problems.length > 0);
+}
+
+function syncToolbar() {
+  document.querySelectorAll(".seg button[data-x]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.x === state.xMode)));
+  document.querySelectorAll(".seg button[data-hover]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hover === state.hover)));
+}
+
 // A view can be given in the URL (also what "Copy link" produces):
 //   ?run=<run id>&run=<run id>&pane=train_loss,val_loss&pane=val_miou-macro&x=epoch
 function loadFromUrl() {
@@ -1089,6 +1203,10 @@ function init() {
   }));
   $("#refresh").addEventListener("change", e => { state.refresh = +e.target.value; save(); schedule(); });
   $("#refresh-now").addEventListener("click", refreshAll);
+  $("#view-select").addEventListener("change", e => { $("#view-delete").disabled = !e.target.value; if (e.target.value) applyView(e.target.value); });
+  $("#view-save").addEventListener("click", saveView);
+  $("#view-delete").addEventListener("click", deleteView);
+  $("#view-delete").replaceChildren(xIcon());
   $("#copy-link").addEventListener("click", async () => {
     const url = viewUrl();
     try { await navigator.clipboard.writeText(url); $("#copy-link").textContent = "Link copied"; }
@@ -1120,6 +1238,7 @@ function init() {
 
   renderPanes();
   refreshAll();
+  loadViews();
   schedule();
 }
 init();

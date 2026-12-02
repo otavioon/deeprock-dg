@@ -162,7 +162,58 @@ class MetricsStore:
         return {"id": run_id, "mtime": stat.st_mtime, **data}
 
 
-def make_handler(store: MetricsStore):
+class ViewsStore:
+    """Named views (log folders, runs, panes, ...) saved by the page, kept in a
+    JSON file so they are shared by every browser/PC that opens the monitor."""
+
+    MAX_NAME = 80
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+
+    def _read(self) -> Dict[str, dict]:
+        if not self.path.is_file():
+            return {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        views = data.get("views", {}) if isinstance(data, dict) else {}
+        return views if isinstance(views, dict) else {}
+
+    def _write(self, views: Dict[str, dict]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps({"views": views}, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, self.path)  # atomic: never a half-written file
+
+    def list(self) -> List[dict]:
+        with self.lock:
+            views = self._read()
+        return [{"name": name, **view} for name, view in sorted(views.items(), key=lambda kv: kv[0].lower())]
+
+    def save(self, name: str, view: dict) -> None:
+        name = (name or "").strip()
+        if not name or len(name) > self.MAX_NAME:
+            raise ValueError(f"View name must have 1-{self.MAX_NAME} characters")
+        if not isinstance(view, dict):
+            raise ValueError("View must be an object")
+        view = {k: v for k, v in view.items() if k != "name"}
+        view["saved_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        with self.lock:
+            views = self._read()
+            views[name] = view
+            self._write(views)
+
+    def delete(self, name: str) -> None:
+        with self.lock:
+            views = self._read()
+            if views.pop(name, None) is not None:
+                self._write(views)
+
+
+def make_handler(store: MetricsStore, views: ViewsStore):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # quiet
             pass
@@ -178,6 +229,31 @@ def make_handler(store: MetricsStore):
         def _json(self, payload, status=HTTPStatus.OK):
             self._send(status, json.dumps(payload).encode("utf-8"), "application/json")
 
+        MAX_BODY = 1 << 20  # 1 MiB
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > self.MAX_BODY:
+                    self._json({"error": "request too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                    return
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("JSON object expected")
+                if path.endswith("/api/views"):
+                    views.save(body.get("name", ""), body.get("view"))
+                elif path.endswith("/api/delete_view"):
+                    views.delete(str(body.get("name", "")))
+                else:
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._json({"file": str(views.path), "views": views.list()})
+            except ValueError as e:
+                self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except Exception as e:  # keep serving
+                self._json({"error": repr(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
         def do_GET(self):
             url = urlparse(self.path)
             query = parse_qs(url.query)
@@ -191,6 +267,8 @@ def make_handler(store: MetricsStore):
                     url_path = "/api/add_root"
                 elif path.endswith("/api/metrics"):
                     url_path = "/api/metrics"
+                elif path.endswith("/api/views"):
+                    url_path = "/api/views"
                 elif path.endswith("/") or path.endswith("/index.html"):
                     url_path = "/"
                 else:
@@ -216,6 +294,8 @@ def make_handler(store: MetricsStore):
                 elif url_path == "/api/add_root":
                     root = store.add_root(Path(query.get("path", [""])[0]))
                     self._json({"root": store._display(root)})
+                elif url_path == "/api/views":
+                    self._json({"file": str(views.path), "views": views.list()})
                 elif url_path == "/api/metrics":
                     ids = query.get("run", [])
                     out = {}
@@ -246,6 +326,10 @@ def main(argv=None):
     parser.add_argument("--port", "-p", type=int, default=8050)
     parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to listen on all interfaces")
     parser.add_argument("--open", action="store_true", help="Open the page in a browser")
+    parser.add_argument(
+        "--views-file", default="monitor_views.json",
+        help="JSON file where the page's saved views are kept (default: ./monitor_views.json)",
+    )
     args = parser.parse_args(argv)
 
     roots = args.log_dir or [d for d in DEFAULT_ROOTS if os.path.isdir(d)]
@@ -258,10 +342,12 @@ def main(argv=None):
     if not store.roots:
         print("No log folder found yet; add one from the page.", file=sys.stderr)
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(store))
+    views = ViewsStore(Path(args.views_file).expanduser().resolve())
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, views))
     url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
     print(f"DeepRock metrics monitor on {url}")
     print(f"Watching: {', '.join(store._display(r) for r in store.roots) or '(none)'}")
+    print(f"Views file: {views.path}")
     if args.open:
         webbrowser.open(url)
     try:

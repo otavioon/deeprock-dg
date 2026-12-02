@@ -431,6 +431,13 @@ ssh -L 8050:localhost:8050 <node>
 - **Refresh:** the **Refresh** button re-reads the `metrics.csv` files now,
   and auto-refresh can run every 5 s to 1 min. Empty cells (Lightning writes
   partial rows), `NaN` and non-numeric values are ignored.
+- **Views:** **Save** in the sidebar stores the current log folders,
+  selected runs (with their colors), panes (metrics, log scale, table, size)
+  and x-axis/hover modes under a name. Pick a view from the list to load it.
+  Missing log folders are re-added; runs that no longer exist are reported.
+  Views are kept by the server in `monitor_views.json`, in the folder it runs
+  from, or wherever `--views-file` points. They are therefore shared by every
+  browser and PC that opens this monitor.
 - **Copy link** gives a URL that reopens the same runs and panes
   (`?run=<run>&pane=train_loss,val_loss&x=epoch`).
 
