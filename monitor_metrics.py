@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
-HTML_FILE = Path(__file__).resolve().with_name("monitor_metrics.html")
+HTML_FILE = "monitor_metrics.html"
 DEFAULT_ROOTS = ["logs", "logs_fewshot", "logs_fewshot_sfm", "logs_teste"]
 # x-axis columns: never plotted as metrics
 INDEX_COLUMNS = {"epoch", "step"}
