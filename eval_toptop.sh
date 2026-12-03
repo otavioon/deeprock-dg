@@ -29,13 +29,11 @@ PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
 CKPT=""             # ncs/dinov2 only: weights to load (default: the model's pretrained checkpoint)
 
-# Tasks per backbone (empty = script default, see task_images in eval_<backbone>.py)
-# DEEPLAB_TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
+# Tasks to run, for every backbone (empty = script default: task_images in eval_<backbone>.py).
+# Overridden by --tasks.
+# TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
 # Facies: facies:aicrowd_seamai (training split augmented) / facies:aicrowd_seamai_original (no augmentation)
-DEEPLAB_TASKS=("facies:aicrowd_seamai")
-SFM_TASKS=()
-NCS_TASKS=()
-DINOV2_TASKS=()
+TASKS=("facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
 
 SIF=/tatu/unicamp_spfm/singularity/spfm.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
@@ -63,7 +61,7 @@ Options:
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
   --lr-plateau config|on|off         ReduceLROnPlateau on val_loss (default: config)
-  --tasks "T1 T2"           Tasks to run (default: per-backbone list at the top of this file)
+  --tasks "T1 T2"           Tasks to run (default: TASKS at the top of this file)
   -h, --help                Show this help
 USAGE
     exit "${1:-0}"
@@ -127,14 +125,12 @@ case "$BACKBONE" in
         SCRIPT="eval_deeplab.py"
         HEAD="${HEAD:-aspp}"
         VALID_HEADS="aspp linear mlp mlp-regression linear-regression"
-        TASKS=("${DEEPLAB_TASKS[@]}")
         NAME="dlv3"
         ;;
     sfm)
         SCRIPT="eval_sfm.py"
         HEAD="${HEAD:-linear-regression}"
         VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        TASKS=("${SFM_TASKS[@]}")
         case "$VIT" in
             b|l) ;;
             *) echo "Error: --vit must be 'b' or 'l'"; exit 1 ;;
@@ -146,7 +142,6 @@ case "$BACKBONE" in
         SCRIPT="eval_ncs.py"
         HEAD="${HEAD:-linear-regression}"
         VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        TASKS=("${NCS_TASKS[@]}")
         case "$VIT" in
             b) ;;
             *) echo "Error: --vit for ncs must be 'b' (NCS-v1-2d-base)"; exit 1 ;;
@@ -159,7 +154,6 @@ case "$BACKBONE" in
         SCRIPT="eval_dinov2.py"
         HEAD="${HEAD:-linear-regression}"
         VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        TASKS=("${DINOV2_TASKS[@]}")
         case "$VIT" in
             b|l) ;;
             *) echo "Error: --vit for dinov2 must be 'b' or 'l'"; exit 1 ;;

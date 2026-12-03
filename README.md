@@ -305,7 +305,7 @@ sbatch ./eval_dinov2_toptop.sh --vit l --seed 0 --exp 0 --eval regular --head pu
 `--exp` selects the backbone setup: `0` pretrained + fine-tune, `1` pretrained +
 frozen, `2` random + fine-tune, `3` random + frozen. The wrapper scripts call
 `eval_toptop.sh` (run `./eval_toptop.sh --help` for all options). Its
-`DEEPLAB_TASKS`, `SFM_TASKS`, `NCS_TASKS` and `DINOV2_TASKS` variables choose which tasks run. Submit from the
+`TASKS` variable (one list for every backbone; default: both facies variants; empty = the script defaults) chooses which tasks run. Submit from the
 repository root.
 
 ---
