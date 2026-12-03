@@ -91,6 +91,9 @@ class Backbone:
     config: Dict[str, Any]
     adapter: Optional[Callable] = None
     weights: Optional[str] = None  # pretrained weights path (None = random)
+    # benchmark() arguments that depend on the loaded model (e.g. channels,
+    # model_resolution read from its config); they override the spec's
+    benchmark_kwargs: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -329,9 +332,7 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                     "backbone_weights": backbone.weights,
                     **exp_meta,
                 },
-                **spec.benchmark_kwargs,
-                **eval_defaults,
-                **exp_kwargs,
+                **{**spec.benchmark_kwargs, **backbone.benchmark_kwargs, **eval_defaults, **exp_kwargs},
             )
             print("-" * 80)
             print()

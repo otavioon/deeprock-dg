@@ -10,7 +10,7 @@
 #SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/eval_%j.err
 
 # Generic Slurm job for eval_<backbone>.py. Usually submitted through
-# eval_deeplab_toptop.sh / eval_sfm_toptop.sh (which set --backbone and their
+# eval_deeplab_toptop.sh / eval_sfm_toptop.sh / eval_ncs_toptop.sh (which set --backbone and their
 # own #SBATCH headers). Must run from the repository root.
 
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}" || exit 1
@@ -27,22 +27,24 @@ STAGES="train+evaluate"
 BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | on | off
 PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
+CKPT=""             # ncs only: checkpoint folder or model.safetensors (default: NCS-v1-2d-base)
 
 # Tasks per backbone (empty = script default, see task_images in eval_<backbone>.py)
 # DEEPLAB_TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
 # Facies: facies:aicrowd_seamai (training split augmented) / facies:aicrowd_seamai_original (no augmentation)
 DEEPLAB_TASKS=("facies:aicrowd_seamai")
 SFM_TASKS=()
+NCS_TASKS=()
 
 SIF=/tatu/unicamp_spfm/singularity/spfm.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
 
 usage() {
     cat <<USAGE
-Usage: $0 --backbone deeplab|sfm --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--vit b|l] [--algorithm_config <name>] [--stages <stages>]
+Usage: $0 --backbone deeplab|sfm|ncs --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--vit b|l] [--algorithm_config <name>] [--stages <stages>]
 
 Options:
-  --backbone deeplab|sfm    Backbone / script (eval_<backbone>.py) (required)
+  --backbone deeplab|sfm|ncs  Backbone / script (eval_<backbone>.py) (required)
   --seed INT                Non-negative integer (required)
   --exp  0|1|2|3            Experiment number (required)
                     0: Pretrained   + FT
@@ -51,9 +53,10 @@ Options:
                     3: Random       + Freeze
   --eval regular|fewshot    Evaluation type (default: regular)
   --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
-                            sfm:     pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
+                            sfm/ncs: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
   --lr   FLOAT              Learning rate (default: 1e-4)
-  --vit  b|l                (sfm only) ViT size (default: b)
+  --vit  b|l                (sfm/ncs) ViT size (default: b; ncs: b only)
+  --ckpt PATH               (ncs only) checkpoint folder or model.safetensors (default: NCS-v1-2d-base)
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
@@ -73,6 +76,7 @@ while [[ $# -gt 0 ]]; do
         --head) HEAD="$2"; shift 2 ;;
         --lr) LR="$2"; shift 2 ;;
         --vit) VIT="$2"; shift 2 ;;
+        --ckpt) CKPT="$2"; shift 2 ;;
         --algorithm_config|--algorithm-config) ALGORITHM_CONFIG="$2"; shift 2 ;;
         --stages) STAGES="$2"; shift 2 ;;
         --batch-size-finder) BSF="$2"; shift 2 ;;
@@ -136,8 +140,21 @@ case "$BACKBONE" in
         EXTRA_ARGS="--vit $VIT"
         NAME="sfm-$VIT"
         ;;
+    ncs)
+        SCRIPT="eval_ncs.py"
+        HEAD="${HEAD:-linear-regression}"
+        VALID_HEADS="pup linear mlp mlp-regression linear-regression"
+        TASKS=("${NCS_TASKS[@]}")
+        case "$VIT" in
+            b) ;;
+            *) echo "Error: --vit for ncs must be 'b' (NCS-v1-2d-base)"; exit 1 ;;
+        esac
+        EXTRA_ARGS="--vit $VIT"
+        [[ -n "$CKPT" ]] && EXTRA_ARGS="$EXTRA_ARGS --ckpt $CKPT"
+        NAME="ncs-$VIT"
+        ;;
     *)
-        echo "Error: --backbone must be 'deeplab' or 'sfm'"
+        echo "Error: --backbone must be 'deeplab', 'sfm' or 'ncs'"
         exit 1
         ;;
 esac

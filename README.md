@@ -32,7 +32,7 @@ input  ──►  backbone ──► adapter ──► prediction head ──►
 - [Four ways to run](#four-ways-to-run)
   - [1. As a Python library](#1-as-a-python-library)
   - [2. Command line (jsonargparse)](#2-command-line-jsonargparse)
-  - [3. Evaluation scripts (DeepLab / SFM)](#3-evaluation-scripts-deeplab--sfm)
+  - [3. Evaluation scripts (DeepLab / SFM / NCS)](#3-evaluation-scripts-deeplab--sfm--ncs)
   - [4. Slurm](#4-slurm)
 - [Outputs](#outputs)
 - [Training algorithms](#training-algorithms)
@@ -222,9 +222,9 @@ Each run saves its config as `<run>/config.yaml`, so you can rerun it with
 `--config`. Pretrained weights loaded in Python are not part of `config.yaml`;
 they are listed in `run_info.yaml` under `extra`.
 
-### 3. Evaluation scripts (DeepLab / SFM)
+### 3. Evaluation scripts (DeepLab / SFM / NCS)
 
-`eval_deeplab.py` and `eval_sfm.py` run the benchmark protocol for one backbone,
+`eval_deeplab.py`, `eval_sfm.py` and `eval_ncs.py` run the benchmark protocol for one backbone,
 in one of two modes:
 
 - `--eval regular`: train on the full training set for 100 epochs.
@@ -244,13 +244,18 @@ python eval_deeplab.py --eval fewshot -p aspp --subset_type random --stages trai
 # SFM ViT-L, randomly initialized, PUP head
 python eval_sfm.py --vit l --random --eval regular -p pup --seed 1
 
+# NCS ViT-B (NCS-v1-2d-base), pretrained, PUP head
+python eval_ncs.py --eval regular -p pup --seed 0
+# another NCS checkpoint (Hugging Face folder or its model.safetensors)
+python eval_ncs.py -p pup --ckpt /path/to/NCS-v1-2d-other/model.safetensors
+
 python eval_sfm.py --help
 ```
 
 | Option | Meaning |
 |---|---|
 | `--eval regular\|fewshot` | Evaluation protocol (default `regular`) |
-| `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
+| `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM/NCS: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
 | `-r, --random` / `-f, --freeze` | Random-initialized backbone / frozen backbone |
 | `-s, --seed` | Seed, also the run id (`execution_id`) |
 | `-a, --algorithm_config` | Name from `algorithm_configs.yaml` (default `erm_default`) |
@@ -261,10 +266,11 @@ python eval_sfm.py --help
 | `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations). Overrides the algorithm config's `reduce_lr_on_plateau` (default: on) |
 | `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: 20 for regular, 50 for fewshot |
 | `--subset_type` | (fewshot) `random`, `binary_tree` |
-| `--vit b\|l` | (SFM) ViT size |
+| `--vit b\|l` | (SFM) ViT size. NCS: `b` only |
+| `--ckpt PATH` | (NCS) checkpoint folder or `model.safetensors` (default: `/tatu/unicamp_spfm/pretrain_weights/maevit/ncs/NCS-v1-2d-base/model.safetensors`). Patch size and input channels come from its `config.json` |
 
 Logs go to `logs/` (regular), `logs_fewshot/` (DeepLab fewshot) or
-`logs_fewshot_sfm/` (SFM fewshot), under a folder named after the experiment:
+`logs_fewshot_sfm/` (SFM fewshot) or `logs_fewshot_ncs/` (NCS fewshot), under a folder named after the experiment:
 
 ```text
 logs/deeplab_aspp_pretrain_fullft_lr=0.001_algo=rsc_default/facies/aicrowd_seamai/0/
@@ -281,16 +287,18 @@ Every folder name includes the algorithm config (`_algo=erm_default`,
 # One job
 sbatch ./eval_deeplab_toptop.sh --seed 0 --exp 0 --eval regular --head aspp --lr 1e-3 --algorithm_config rsc_default
 sbatch ./eval_sfm_toptop.sh --vit b --seed 0 --exp 0 --eval fewshot --head pup
+sbatch ./eval_ncs_toptop.sh --seed 0 --exp 0 --eval regular --head pup
 
 # Many jobs (edit the lists at the top of each file)
 ./submit_all_deeplab.sh
 ./submit_all_sfm.sh
+./submit_all_ncs.sh
 ```
 
 `--exp` selects the backbone setup: `0` pretrained + fine-tune, `1` pretrained +
-frozen, `2` random + fine-tune, `3` random + frozen. Both wrapper scripts call
+frozen, `2` random + fine-tune, `3` random + frozen. The wrapper scripts call
 `eval_toptop.sh` (run `./eval_toptop.sh --help` for all options). Its
-`DEEPLAB_TASKS` and `SFM_TASKS` variables choose which tasks run. Submit from the
+`DEEPLAB_TASKS`, `SFM_TASKS` and `NCS_TASKS` variables choose which tasks run. Submit from the
 repository root.
 
 ---
@@ -733,11 +741,12 @@ deeprock/                    # the benchmark package (see API.md)
 ├── datamodules/             # datasets, dataloaders, subsets
 ├── prediction_heads/        # linear, mlp, aspp, pup
 ├── backbones/sfm.py         # SFM ViT backbone + adapter
+├── backbones/ncs_backbone.py # NCS ViT backbone + adapter (wraps backbones/ncs)
 ├── metadata.py, outputs.py  # config/run_info files, stdout/stderr copies
 └── utils/                   # readers, setup_bsds.py, ...
 eval_common.py               # shared runner for the eval_<backbone>.py scripts
-eval_deeplab.py, eval_sfm.py # benchmark protocol per backbone (--eval regular|fewshot)
-eval_toptop.sh, eval_{deeplab,sfm}_toptop.sh, submit_all_{deeplab,sfm}.sh   # Slurm
+eval_deeplab.py, eval_sfm.py, eval_ncs.py # benchmark protocol per backbone (--eval regular|fewshot)
+eval_toptop.sh, eval_{deeplab,sfm,ncs}_toptop.sh, submit_all_{deeplab,sfm,ncs}.sh   # Slurm
 algorithm_configs.yaml       # named algorithm configs
 sizes.yaml                   # few-shot subset sizes per task
 check_status.py, check_status*.sh             # experiment status tables
