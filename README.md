@@ -38,6 +38,7 @@ input  ──►  backbone ──► adapter ──► prediction head ──►
 - [Training algorithms](#training-algorithms)
 - [Checking the status of experiments](#checking-the-status-of-experiments)
 - [Monitoring training metrics](#monitoring-training-metrics)
+- [Leaderboard tables (Python / CSV)](#leaderboard-tables-python--csv)
 - [`benchmark()` options](#benchmark-options)
 - [Tasks and datasets](#tasks-and-datasets)
 - [Preparing the datasets](#preparing-the-datasets)
@@ -534,6 +535,35 @@ ssh -L 8050:localhost:8050 <node>
   (`?run=<run>&pane=train_loss,val_loss&x=epoch`).
 
 Only the Python standard library is needed. It listens on `127.0.0.1` by default.
+
+## Leaderboard tables (Python / CSV)
+
+The monitor's leaderboard is also available outside the browser. It follows
+the same rules: values from `train/metrics.csv` only, one epoch per run picked
+by a criterion, statuses from the stage files.
+
+```bash
+# CSV from the command line (to stdout, or -o file.csv)
+python analysis/leaderboard_csv.py -l logs logs_fewshot -p "deeplab*rsc*" -s evaluated \
+    -c min_val_loss -m val_loss test_miou-macro --aggregate --stats mean std n -o rsc.csv
+python analysis/leaderboard_csv.py --help
+```
+
+```python
+# as a pandas DataFrame (analysis/utils.py)
+from utils import leaderboard
+df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", aggregate=True)
+```
+
+- **Options:** `-c/criterion` takes `min_val_loss` (default), `last_epoch`,
+  `min_train_loss`, `min_<metric>`/`max_<metric>`, or a function in Python.
+  `--aggregate` groups runs that differ only in `run_no`, with `<metric>_mean`,
+  `_std`, `_sem`, `_median`, `_min`, `_max` and `_n` columns. `-q` post-filters
+  with `DataFrame.query`, and `--sort`/`--desc` sort.
+- **Separate steps:** in Python each step can be called on its own:
+  `find_runs`, `filter_runs`, `load_metrics`, `pick_rows`,
+  `add_name_columns` and `aggregate_runs`. See
+  [analysis/leaderboard_example.ipynb](analysis/leaderboard_example.ipynb).
 
 ## `benchmark()` options
 
