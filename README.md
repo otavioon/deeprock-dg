@@ -445,6 +445,10 @@ ssh -L 8050:localhost:8050 <node>
   expressions (e.g. `rsc|erm_default`, `lr0[1-3]`): a run is shown when
   either form matches. A pattern that is neither is flagged and matched as
   plain text.
+  **Names** shows the folders of the listed runs (after the filter), separated
+  by spaces and shell-quoted when needed, with a Copy button, e.g. to paste
+  into `rm -rf <list>`. Paths are relative to the folder the monitor was
+  started from (absolute when outside it), so run the command from there.
   More log folders can be added from the page.
 - **Panes:** each pane plots one or more metrics for every selected run (color
   = run, dash = metric). Use **New pane** to watch other metrics of the same
@@ -636,6 +640,7 @@ df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", a
 | `salt:tgs` | binary segmentation | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
 | `salt:tgs_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
 | `binary_channel_identification:cigChannel` | binary segmentation | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
+| `binary_channel_identification:cigChannel_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
 | `channel_identification:cigChannel` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 128 / 256 |
 | `seismic_attribute_computation:F3:envelope` | regression | 1 | MSE | `psnr` | 8 / 1 |
 | `seismic_attribute_computation:F3:semblance` | regression | 1 | MSE | `psnr` | 8 / 1 |

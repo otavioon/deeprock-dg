@@ -23,6 +23,31 @@
     - name: perc=100
       num_samples: 143360
       total_batches: 1120
+- dataset: binary_channel_identification:cigChannel_augmented
+  train_samples: 143360
+  batch_size: 128
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 1
+    - name: perc=1
+      num_samples: 1433
+      total_batches: 11
+    - name: perc=5
+      num_samples: 7168
+      total_batches: 56
+    - name: perc=10
+      num_samples: 14336
+      total_batches: 112
+    - name: perc=50
+      num_samples: 71680
+      total_batches: 560
+    - name: perc=100
+      num_samples: 143360
+      total_batches: 1120
 - dataset: channel_identification:cigChannel
   train_samples: 143360
   batch_size: 128

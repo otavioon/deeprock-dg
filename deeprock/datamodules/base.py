@@ -294,6 +294,7 @@ class DeepRockDataModule(L.LightningDataModule):
 
     def train_dataloader(self):
         self.batch_size_history.append(self.batch_size)
+        print(f"Training dataset size: {len(self.train_dataset)}. Batch size: {self.batch_size}.")
         dataloader = DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
@@ -310,6 +311,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return CombinedLoader(OrderedDict([(self.dataset, dataloader)]), mode="max_size")
 
     def val_dataloader(self):
+        print(f"Validation dataset size: {len(self.val_dataset)}. Batch size: {self.eval_batch_size}.")
         val_loader = DataLoader(
             self.val_dataset,
             batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
@@ -336,6 +338,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return trainer is not None and trainer.state.fn == TrainerFn.FITTING
 
     def test_dataloader(self, generator: Optional[torch.Generator] = None):
+        print(f"Test dataset size: {len(self.test_dataset)}. Batch size: {self.eval_batch_size}.")
         return DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,

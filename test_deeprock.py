@@ -42,7 +42,7 @@ def parse_args():
     parser.add_argument("--eval-batch-size", type=int, default=None, help="Override the task's eval batch size")
     # Data / model
     parser.add_argument("--norm", default="znorm", choices=["znorm", "clipnorm", "none"], help="Per-instance input normalization")
-    parser.add_argument("--model-resolution", type=int, default=16, help="Model resolution (input is padded to a multiple of it)")
+    parser.add_argument("--model-resolution", type=int, default=None, help="Model resolution (input is padded to a multiple of it)")
     parser.add_argument("--channels", type=int, default=3, help="Number of input channels the model expects (SFM=1, DLv3=3)")
     # Execution
     parser.add_argument("--accelerator", default="gpu", choices=["cpu", "gpu"], help="Accelerator")
@@ -53,9 +53,9 @@ def parse_args():
     parser.add_argument("--debug", action="store_true", help="Debug mode (only 10 batches per stage)")
     parser.add_argument("--fast-mode", action="store_true", help="Fast mode (single test metric, fewer checkpoints)")
     parser.add_argument("--dry-run", action="store_true", help="Only check model instantiation")
-    parser.add_argument("--batch-size-finder", action=argparse.BooleanOptionalAction, default=True,
+    parser.add_argument("--batch-size-finder", action=argparse.BooleanOptionalAction, default=False,
                         help="Search the largest training batch size that fits in memory before training")
-    parser.add_argument("--lr-plateau", action=argparse.BooleanOptionalAction, default=True,
+    parser.add_argument("--lr-plateau", action=argparse.BooleanOptionalAction, default=False,
                         help="ReduceLROnPlateau on val_loss (factor 0.5, patience 5 validations)")
 
     args = parser.parse_args()

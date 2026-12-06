@@ -39,6 +39,11 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
         BinaryChannelIdentificationTask,
         {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
+    # Same data, training split augmented as facies:aicrowd_seamai
+    "binary_channel_identification:cigChannel_augmented": (
+        BinaryChannelIdentificationTask,
+        {"dataset": "cigChannel_augmented", "batch_size": 128, "eval_batch_size": 256},
+    ),
     "channel_identification:cigChannel": (
         ChannelIdentificationTask,
         {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},

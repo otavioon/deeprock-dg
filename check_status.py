@@ -93,6 +93,7 @@ if args.sort_asc is not None:
 
 tasks = [
     "binary_channel_identification/cigchannel",
+    "binary_channel_identification/cigchannel_augmented",
     "facies/aicrowd_seamai",
     "facies/aicrowd_seamai_original",
     "faults/thebe",

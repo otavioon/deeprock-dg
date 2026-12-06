@@ -23,6 +23,7 @@ task_images = {
     "seismic_attribute_computation:F3:semblance": (256, 704),
     "super_resolution:seismic_super_resolution": (128, 128),
     "binary_channel_identification:cigChannel": (256, 256),
+    "binary_channel_identification:cigChannel_augmented": (256, 256),  # training split augmented
     "faults:thebe": (96, 96),
 }
 

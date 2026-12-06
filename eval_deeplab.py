@@ -20,6 +20,7 @@ task_images = {
     "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
     "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     "binary_channel_identification:cigChannel": (256, 256),
+    "binary_channel_identification:cigChannel_augmented": (256, 256),  # training split augmented
     "channel_identification:cigChannel": (256, 256),
     "faults:thebe": (96, 96),
     "seismic_attribute_computation:F3:envelope": (256, 704),
