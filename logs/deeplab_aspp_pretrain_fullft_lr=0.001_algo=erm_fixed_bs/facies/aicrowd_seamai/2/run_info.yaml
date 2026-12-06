@@ -1,0 +1,329 @@
+task:
+  name: facies:aicrowd_seamai
+  class_path: deeprock.tasks.facies.FaciesTask
+  task_type: multiclass
+  num_domains: 1
+  default_metric: miou-macro
+  fast_mode: false
+  loss: deeprock.loss.CrossEntropy
+  test_metrics:
+  - miou-macro
+  - miou-micro
+  - miou-weighted
+  - f1-macro
+  - f1-micro
+  - f1-weighted
+datamodule:
+  class_path: deeprock.datamodules.facies.FaciesDataModule
+  dataset: aicrowd_seamai
+  partition: null
+  batch_size: 32
+  eval_batch_size: 1
+  crop_size: null
+  model_resolution: 8
+  norm: znorm
+  domain_norm: null
+  channels: 3
+  seed: 42
+  drop_last_train: true
+  num_domains: 1
+  train_subset_type: null
+  train_subset_size: null
+  train_subset_kwargs: {}
+  val_batch_size: 32
+  out_channels: 6
+  output_shape: null
+  num_train_samples: 1121
+  num_val_samples: 51
+  num_test_samples: 200
+  train_batches_per_epoch: 35
+  train_input_shape:
+  - 3
+  - 1008
+  - 592
+  train_label_shape:
+  - 1008
+  - 592
+model:
+  class_path: deeprock.model.DeepRockModel
+  algorithm_class_path: deeprock.algorithms.erm.ERM
+  backbone:
+    class_path: minerva.models.nets.image.deeplabv3.DeepLabV3Backbone
+    params:
+      total: 25557032
+      trainable: 25557032
+  prediction_head:
+    class_path: deeprock.prediction_heads.aspp.DeepLabV3ASPP
+    params:
+      total: 16126982
+      trainable: 16126982
+  adapter: null
+  params:
+    total: 41684014
+    trainable: 41684014
+training:
+  algorithm: erm
+  algorithm_kwargs: {}
+  learning_rate:
+  - 0.001
+  - 0.001
+  freeze_backbone: false
+  optimizer: torch.optim.adam.Adam
+  epochs: 100
+  max_steps: null
+  val_check_interval: null
+  accelerator: gpu
+  devices: auto
+  precision: 32-true
+  seed: 2
+  debug_mode: false
+  fast_mode: false
+  enforce_interpolation: true
+  test_during_validation: true
+  batch_size_finder: true
+  batch_size_finder_kwargs: {}
+  reduce_lr_on_plateau: true
+  reduce_lr_on_plateau_kwargs: {}
+extra:
+  script: eval_deeplab.py
+  script_args:
+    eval_type: regular
+    prediction_head: aspp
+    random: false
+    freeze: false
+    seed: 2
+    tasks:
+    - facies:aicrowd_seamai_original
+    - facies:aicrowd_seamai
+    lr: 0.001
+    algorithm_config: erm_fixed_bs
+    stages: train+evaluate
+    skip_completed: true
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+  eval_type: regular
+  algorithm_config:
+    name: erm_fixed_bs
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: erm
+    batch_size_finder: true
+    reduce_lr_on_plateau: true
+  training_options:
+    batch_size_finder: true
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: true
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: /tatu/unicamp_spfm/pretrain_weights/resnet50/deeplabv3_resnet50_coco-cd0a2569.pth
+environment:
+  python: 3.12.3
+  torch: 2.8.0a0+5228986c39.nv25.06
+  lightning: 2.6.1
+  cuda_available: true
+  cuda_version: '12.9'
+  gpus:
+  - NVIDIA A100-SXM4-80GB
+run_info:
+  created_at: '2026-12-02 23:27:15'
+  command: eval_deeplab.py --eval regular --seed 2 --prediction-head aspp --lr 1e-3
+    --algorithm_config erm_fixed_bs --tasks facies:aicrowd_seamai_original facies:aicrowd_seamai
+    --stages train+evaluate
+  hostname: gr13b01n06
+  git:
+    commit: 142d4b31b60e021e63177f611929320452c299f7
+    dirty: true
+loop:
+  max_epochs: 100
+  max_steps: null
+  train_batches_per_epoch: 35
+  val_batches:
+  - 2
+  - 200
+  total_training_steps: 3500
+  epochs_planned: 100
+  validation_every_n_epochs: 1
+  validation_every_n_steps: null
+  validations_planned: 100
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  precision: 32-true
+  devices: 1
+  world_size: 1
+batch_size_finder:
+  enabled: true
+  mode: power
+  steps_per_trial: 3
+  max_trials: 25
+  max_batch_size: null
+  configured_batch_size: 8
+  start_batch_size: 8
+  tried_batch_sizes:
+  - 8
+  - 16
+  - 32
+  - 64
+  - 32
+  found_batch_size: 32
+  used_batch_size: 32
+  capped_by: null
+  eval_check:
+    eval_steps: 2
+    tried:
+    - batch_size: 32
+      ok: true
+    loader_batch_sizes:
+      val: 32
+      test: 1
+  train_dataset_size: 1121
+  search_seconds: 37.1
+batch_size_used:
+  train: 32
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 3500
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: true
+  monitor: val_loss
+  mode: min
+  factor: 0.5
+  patience: 5
+  threshold: 0.0001
+  threshold_mode: rel
+  cooldown: 0
+  min_lr: 1.0e-07
+  eps: 1.0e-08
+  reductions:
+  - epoch: 12
+    global_step: 455
+    val_loss: 0.08894631266593933
+    lr_before:
+    - 0.001
+    - 0.001
+    lr_after:
+    - 0.0005
+    - 0.0005
+  - epoch: 18
+    global_step: 665
+    val_loss: 0.10141512006521225
+    lr_before:
+    - 0.0005
+    - 0.0005
+    lr_after:
+    - 0.00025
+    - 0.00025
+  - epoch: 24
+    global_step: 875
+    val_loss: 0.10865999758243561
+    lr_before:
+    - 0.00025
+    - 0.00025
+    lr_after:
+    - 0.000125
+    - 0.000125
+  - epoch: 30
+    global_step: 1085
+    val_loss: 0.11386454105377197
+    lr_before:
+    - 0.000125
+    - 0.000125
+    lr_after:
+    - 6.25e-05
+    - 6.25e-05
+  - epoch: 36
+    global_step: 1295
+    val_loss: 0.1144978404045105
+    lr_before:
+    - 6.25e-05
+    - 6.25e-05
+    lr_after:
+    - 3.125e-05
+    - 3.125e-05
+  - epoch: 42
+    global_step: 1505
+    val_loss: 0.11623118817806244
+    lr_before:
+    - 3.125e-05
+    - 3.125e-05
+    lr_after:
+    - 1.5625e-05
+    - 1.5625e-05
+  - epoch: 48
+    global_step: 1715
+    val_loss: 0.11738274991512299
+    lr_before:
+    - 1.5625e-05
+    - 1.5625e-05
+    lr_after:
+    - 7.8125e-06
+    - 7.8125e-06
+  - epoch: 54
+    global_step: 1925
+    val_loss: 0.11829929798841476
+    lr_before:
+    - 7.8125e-06
+    - 7.8125e-06
+    lr_after:
+    - 3.90625e-06
+    - 3.90625e-06
+  - epoch: 60
+    global_step: 2135
+    val_loss: 0.11820221692323685
+    lr_before:
+    - 3.90625e-06
+    - 3.90625e-06
+    lr_after:
+    - 1.953125e-06
+    - 1.953125e-06
+  - epoch: 66
+    global_step: 2345
+    val_loss: 0.11738652735948563
+    lr_before:
+    - 1.953125e-06
+    - 1.953125e-06
+    lr_after:
+    - 9.765625e-07
+    - 9.765625e-07
+  - epoch: 72
+    global_step: 2555
+    val_loss: 0.11813001334667206
+    lr_before:
+    - 9.765625e-07
+    - 9.765625e-07
+    lr_after:
+    - 4.8828125e-07
+    - 4.8828125e-07
+  - epoch: 78
+    global_step: 2765
+    val_loss: 0.11791568994522095
+    lr_before:
+    - 4.8828125e-07
+    - 4.8828125e-07
+    lr_after:
+    - 2.44140625e-07
+    - 2.44140625e-07
+  - epoch: 84
+    global_step: 2975
+    val_loss: 0.11892025917768478
+    lr_before:
+    - 2.44140625e-07
+    - 2.44140625e-07
+    lr_after:
+    - 1.220703125e-07
+    - 1.220703125e-07
+  - epoch: 90
+    global_step: 3185
+    val_loss: 0.117949478328228
+    lr_before:
+    - 1.220703125e-07
+    - 1.220703125e-07
+    lr_after:
+    - 1.0e-07
+    - 1.0e-07
+  final_lrs:
+  - 1.0e-07
+  - 1.0e-07

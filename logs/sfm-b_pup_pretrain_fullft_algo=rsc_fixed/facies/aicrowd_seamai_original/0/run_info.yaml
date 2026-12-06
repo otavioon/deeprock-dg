@@ -1,0 +1,170 @@
+task:
+  name: facies:aicrowd_seamai_original
+  class_path: deeprock.tasks.facies.FaciesTask
+  task_type: multiclass
+  num_domains: 1
+  default_metric: miou-macro
+  fast_mode: false
+  loss: deeprock.loss.CrossEntropy
+  test_metrics:
+  - miou-macro
+  - miou-micro
+  - miou-weighted
+  - f1-macro
+  - f1-micro
+  - f1-weighted
+datamodule:
+  class_path: deeprock.datamodules.facies.FaciesDataModule
+  dataset: aicrowd_seamai_original
+  partition: null
+  batch_size: 8
+  eval_batch_size: 1
+  crop_size: null
+  model_resolution: 16
+  norm: znorm
+  domain_norm: null
+  channels: 1
+  seed: 42
+  drop_last_train: true
+  num_domains: 1
+  train_subset_type: null
+  train_subset_size: null
+  train_subset_kwargs: {}
+  val_batch_size: 8
+  out_channels: 6
+  output_shape: null
+  num_train_samples: 1121
+  num_val_samples: 51
+  num_test_samples: 200
+  train_batches_per_epoch: 140
+  train_input_shape:
+  - 1
+  - 1008
+  - 592
+  train_label_shape:
+  - 1008
+  - 592
+model:
+  class_path: deeprock.model.DeepRockModel
+  algorithm_class_path: deeprock.algorithms.rsc.RSC
+  backbone:
+    class_path: deeprock.backbones.sfm.SFMViT
+    params:
+      total: 87045120
+      trainable: 87045120
+  prediction_head:
+    class_path: deeprock.prediction_heads.setr_pup.SETR_PUP
+    params:
+      total: 3655302
+      trainable: 3655302
+  adapter: deeprock.backbones.sfm.sfm_vit_adapter
+  params:
+    total: 90700422
+    trainable: 90700422
+training:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5
+  learning_rate:
+  - 0.0001
+  - 0.0001
+  freeze_backbone: false
+  optimizer: torch.optim.adam.Adam
+  epochs: 100
+  max_steps: null
+  val_check_interval: null
+  accelerator: gpu
+  devices: auto
+  precision: 32-true
+  seed: 0
+  debug_mode: false
+  fast_mode: false
+  enforce_interpolation: true
+  test_during_validation: true
+  batch_size_finder: false
+  batch_size_finder_kwargs: {}
+  reduce_lr_on_plateau: false
+  reduce_lr_on_plateau_kwargs: {}
+extra:
+  script: eval_sfm.py
+  script_args:
+    eval_type: regular
+    prediction_head: pup
+    random: false
+    freeze: false
+    seed: 0
+    tasks: null
+    lr: 0.0001
+    algorithm_config: rsc_fixed
+    stages: train+evaluate
+    skip_completed: false
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+    vit: b
+  eval_type: regular
+  algorithm_config:
+    name: rsc_fixed
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: rsc
+    algorithm_kwargs:
+      rsc_f_drop_factor: 0.333
+      rsc_b_drop_factor: 0.333
+      warmup_epochs: 5
+    batch_size_finder: false
+    reduce_lr_on_plateau: false
+  training_options:
+    batch_size_finder: false
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: false
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: /tatu/unicamp_spfm/pretrain_weights/sfm/sfm_vitb16_224.pth
+environment:
+  python: 3.12.3
+  torch: 2.8.0a0+5228986c39.nv25.06
+  lightning: 2.6.1
+  cuda_available: true
+  cuda_version: '12.9'
+  gpus:
+  - NVIDIA A100-SXM4-80GB
+run_info:
+  created_at: '2026-12-02 20:18:11'
+  command: eval_sfm.py --eval regular --vit b --seed 0 --prediction-head pup --lr
+    1e-4 --algorithm_config rsc_fixed --stages train+evaluate
+  hostname: gr13b02n04
+  git:
+    commit: 67c2206635d14f0dfdc5282a37bc5dbc86b83cfa
+    dirty: true
+loop:
+  max_epochs: 100
+  max_steps: null
+  train_batches_per_epoch: 140
+  val_batches:
+  - 7
+  - 200
+  total_training_steps: 14000
+  epochs_planned: 100
+  validation_every_n_epochs: 1
+  validation_every_n_steps: null
+  validations_planned: 100
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  precision: 32-true
+  devices: 1
+  world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 14000
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false
