@@ -14,7 +14,7 @@ learning_rate: 0.0001
 freeze_backbone: false
 optimizer: torch.optim.Adam
 norm: znorm
-model_resolution: 8
+model_resolution: 16
 channels: 3
 enforce_interpolation: true
 accelerator: gpu
@@ -26,6 +26,7 @@ debug_mode: false
 drop_last_train: true
 progress_bar_refresh_rate: 20
 skip_completed: true
+skip_running: true
 dry_run: false
 fast_mode: false
 bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
@@ -39,12 +40,15 @@ run_metadata:
     freeze: false
     seed: 2
     tasks:
+    - salt:tgs_augmented
+    - salt:tgs
     - facies:aicrowd_seamai_original
     - facies:aicrowd_seamai
     lr: 0.0001
     algorithm_config: erm_fixed
     stages: train+evaluate
     skip_completed: true
+    skip_running: true
     batch_size_finder: null
     lr_plateau: null
     progress_bar_refresh_rate: null

@@ -30,7 +30,8 @@ stages: train+evaluate
 debug_mode: false
 drop_last_train: true
 progress_bar_refresh_rate: 20
-skip_completed: false
+skip_completed: true
+skip_running: true
 dry_run: false
 fast_mode: false
 bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
@@ -44,12 +45,15 @@ run_metadata:
     freeze: false
     seed: 0
     tasks:
+    - salt:tgs_augmented
+    - salt:tgs
     - facies:aicrowd_seamai_original
     - facies:aicrowd_seamai
     lr: 0.001
     algorithm_config: rsc_fixed
     stages: train+evaluate
-    skip_completed: false
+    skip_completed: true
+    skip_running: true
     batch_size_finder: null
     lr_plateau: null
     progress_bar_refresh_rate: null

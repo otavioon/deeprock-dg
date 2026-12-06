@@ -84,7 +84,7 @@ SPEC = EvalSpec(
     build_backbone=build_backbone,
     benchmark_kwargs=dict(
         optimizer=torch.optim.Adam,
-        model_resolution=8,  # is it 8 or 16?
+        model_resolution=16,  # is it 8 or 16?
         channels=3,
     ),
     logs_root={"regular": "logs", "fewshot": "logs_fewshot"},
