@@ -219,6 +219,6 @@ data_2/
 !monitor_metrics.html
 tasks/channel_identification/cigChannel/check_data.ipynb
 utils/logs/
-*logs*/
+slurm_logs/
 seismic-datasets/
 .cache/

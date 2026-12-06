@@ -15,8 +15,8 @@ from deeprock.backbones.sfm import SFM_CHECKPOINTS, instantiate, sfm_vit_adapter
 from eval_common import Backbone, EvalSpec, main
 
 task_images = {
-    "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
+    "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     # "salt:tgs": (112, 112),
     # "seismic_attribute_computation:F3:envelope": (256, 704),
     # "seismic_attribute_computation:F3:semblance": (256, 704),

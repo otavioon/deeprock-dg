@@ -6,8 +6,8 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=24
-#SBATCH --output=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/f3_fs_100_sfm_%j.out
-#SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/f3_fs_100_sfm_%j.err
+#SBATCH --output=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/sfm_%j.out
+#SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/sfm_%j.err
 
 # SFM ViT job: same options as eval_toptop.sh (without --backbone), e.g.
 #   sbatch ./eval_sfm_toptop.sh --vit b --seed 0 --exp 0 --eval regular --head pup --algorithm_config rsc_default
