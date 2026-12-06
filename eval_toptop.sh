@@ -35,8 +35,8 @@ CKPT=""             # ncs/dinov2 only: weights to load (default: the model's pre
 # TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
 # Facies: facies:aicrowd_seamai (training split augmented) / facies:aicrowd_seamai_original (no augmentation)
 # TASKS=("facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
-# TASKS=("salt:tgs_augmented" "salt:tgs" "facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
- TASKS=("salt:tgs_augmented" "salt:tgs")
+TASKS=("salt:tgs_augmented" "salt:tgs" "facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
+
 
 SIF=/tatu/unicamp_spfm/singularity/spfm.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
