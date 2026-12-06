@@ -60,12 +60,12 @@ SPEC = EvalSpec(
     eval_defaults={
         "regular": dict(
             stages="train+evaluate",
-            skip_completed=False,
+            skip_completed=True,
             progress_bar_refresh_rate=20,
         ),
         "fewshot": dict(
             stages="train+evaluate",
-            skip_completed=False,
+            skip_completed=True,
             progress_bar_refresh_rate=50,
             drop_last_train=False,
         ),
