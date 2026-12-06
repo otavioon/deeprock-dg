@@ -18,14 +18,14 @@ from deeprock.backbones.ncs_backbone import NCS_CHECKPOINTS, NCSBackbone, ncs_ad
 from eval_common import Backbone, EvalSpec, main
 
 task_images = {
+    "salt:tgs": (112, 112),
     "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
-    # "salt:tgs": (112, 112),
-    # "seismic_attribute_computation:F3:envelope": (256, 704),
-    # "seismic_attribute_computation:F3:semblance": (256, 704),
-    # "super_resolution:seismic_super_resolution": (128, 128),
-    # "binary_channel_identification:cigChannel": (256, 256),
-    # "faults:thebe": (96, 96),
+    "seismic_attribute_computation:F3:envelope": (256, 704),
+    "seismic_attribute_computation:F3:semblance": (256, 704),
+    "super_resolution:seismic_super_resolution": (128, 128),
+    "binary_channel_identification:cigChannel": (256, 256),
+    "faults:thebe": (96, 96),
 }
 
 
