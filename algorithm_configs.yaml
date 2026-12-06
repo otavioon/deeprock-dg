@@ -28,12 +28,12 @@ rsc_default:
   batch_size_finder: true
   reduce_lr_on_plateau: true
 
-erm_fixed_bs:
+erm_lr_reducer:
   algorithm: erm
-  batch_size_finder: true
+  batch_size_finder: false
   reduce_lr_on_plateau: true
 
-rsc_fixed_bs:
+rsc_lr_reducer:
   algorithm: rsc
   algorithm_kwargs:
     rsc_f_drop_factor: 0.333
