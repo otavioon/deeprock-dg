@@ -47,6 +47,8 @@ run_metadata:
     freeze: false
     seed: 2
     tasks:
+    - binary_channel_identification:cigChannel_augmented
+    - binary_channel_identification:cigChannel
     - salt:tgs_augmented
     - salt:tgs
     - facies:aicrowd_seamai_original
