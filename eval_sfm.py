@@ -16,6 +16,7 @@ from eval_common import Backbone, EvalSpec, main
 
 task_images = {
     "salt:tgs": (112, 112),
+    "salt:tgs_augmented": (112, 112),                # training split augmented
     "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
     "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     "seismic_attribute_computation:F3:envelope": (256, 704),
