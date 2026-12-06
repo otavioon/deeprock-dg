@@ -18,6 +18,8 @@ task_images = {
     "salt:tgs": (112, 112),
     "salt:tgs_augmented": (112, 112),                # training split augmented
     "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
+    "facies:f3": (256, 704),                         # 255 x 701 sections
+    "facies:f3_augmented": (256, 704),               # training split augmented
     "facies:aicrowd_seamai": (1008, 592),            # training split augmented
     "seismic_attribute_computation:F3:envelope": (256, 704),
     "seismic_attribute_computation:F3:semblance": (256, 704),

@@ -52,6 +52,10 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
     # Same data, no augmentation
     "facies:aicrowd_seamai_original": (FaciesTask, {"dataset": "aicrowd_seamai_original"}),
+    # F3 sections with facies labels (same data/partition as seismic_attribute_computation:F3)
+    "facies:f3": (FaciesTask, {"dataset": "f3"}),
+    # Same data, training split augmented as facies:aicrowd_seamai
+    "facies:f3_augmented": (FaciesTask, {"dataset": "f3_augmented"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
     # Same data, training split augmented as facies:aicrowd_seamai
