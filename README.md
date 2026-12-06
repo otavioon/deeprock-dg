@@ -445,10 +445,6 @@ ssh -L 8050:localhost:8050 <node>
   expressions (e.g. `rsc|erm_default`, `lr0[1-3]`): a run is shown when
   either form matches. A pattern that is neither is flagged and matched as
   plain text.
-  **Names** shows the folders of the listed runs (after the filter), separated
-  by spaces and shell-quoted when needed, with a Copy button, e.g. to paste
-  into `rm -rf <list>`. Paths are relative to the folder the monitor was
-  started from (absolute when outside it), so run the command from there.
   More log folders can be added from the page.
 - **Panes:** each pane plots one or more metrics for every selected run (color
   = run, dash = metric). Use **New pane** to watch other metrics of the same
@@ -529,6 +525,13 @@ ssh -L 8050:localhost:8050 <node>
     bold (lowest for loss/error metrics, highest otherwise). **Hide runs
     without the criterion metric** and **Download CSV** are on the same
     screen.
+  - **Run folders:** a line above *Columns* with the folders of the runs in
+    the table (in table order; an aggregated row counts as all its runs),
+    separated by spaces and shell-quoted when needed, with a Copy button,
+    e.g. to paste into `rm -rf <list>`. It follows the table: filter, scope,
+    status filter and *Hide runs without…*. Paths are relative to the folder
+    the monitor was started from (absolute when outside it), so run the
+    command from there.
   - **Views:** saved views include the leaderboard setup and which screen
     was open.
 - **Right y-axis for losses:** in a pane that mixes `*loss*` metrics with

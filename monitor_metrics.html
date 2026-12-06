@@ -137,10 +137,11 @@
   .setting:has(select) { flex-direction: column; align-items: stretch; gap: 5px; cursor: default; }
   .settings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
   .msg.error { color: #dc3c3d; }
-  .names-box { margin-top: 8px; }
+  .board-cols.names-box { flex-wrap: nowrap; align-items: center; }
   .names-text {
-    width: 100%; height: 96px; resize: vertical; padding: 6px 8px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-    background: var(--surface); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 8px; outline: none; word-break: break-all;
+    flex: 1; min-width: 0; height: 28px; padding: 0 8px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); border-radius: 6px; outline: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .names-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 
@@ -399,14 +400,6 @@
       <div class="row">
         <input class="input" id="filter" placeholder="Filter runs (regex or * wildcards)…" aria-label="Filter runs (regular expression or wildcards)" title="Wildcards: * any text, ? one character (e.g. sfm*pretrain*). Regular expressions: e.g. rsc|erm_default, lr0[1-3]">
         <button class="btn ghost" id="clear-sel" title="Deselect all runs">Clear</button>
-        <button class="btn ghost" id="names-btn" type="button" title="Show the folders of the listed runs (after the filter), separated by spaces, e.g. for rm -rf" aria-expanded="false" aria-controls="names-box">Names</button>
-      </div>
-      <div class="names-box" id="names-box" hidden>
-        <textarea class="names-text" id="names-text" readonly spellcheck="false" aria-label="Folders of the listed runs, separated by spaces"></textarea>
-        <div class="row" style="align-items:center;margin-top:4px">
-          <span class="msg" id="names-msg" style="flex:1;margin-top:0"></span>
-          <button class="btn ghost" id="names-copy" type="button" title="Copy the run folders">Copy</button>
-        </div>
       </div>
     </div>
     <div class="runs-wrap" id="runs" role="listbox" aria-multiselectable="true" aria-label="Runs"></div>
@@ -732,7 +725,6 @@ function renderSidebar() {
   const scroll = list.scrollTop;
   const matches = runMatcher();
   const runs = state.runs.filter(r => matches(r.id));
-  renderRunNames(runs);
   $("#run-count").textContent = `${state.selected.length}/${maxRuns()} selected · ${state.runs.length} runs`;
   if (!runs.length) {
     list.replaceChildren(el("div", { class: "empty-side", text: state.runs.length ? "No run matches the filter." : "No run with train/metrics.csv found in these folders." }));
@@ -767,27 +759,6 @@ function renderSidebar() {
   }
   list.replaceChildren(...nodes);
   list.scrollTop = scroll;
-}
-
-// Run folders of the listed runs (after the filter), separated by spaces, to
-// paste in a shell (e.g. rm -rf <list>). Run ids are the folders relative to
-// the monitor server's working directory (absolute when outside it).
-function shellQuote(text) {
-  return /^[A-Za-z0-9_.\/=,+:@%-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
-}
-function renderRunNames(runs) {
-  const box = $("#names-box");
-  if (box.hidden) return;
-  $("#names-text").value = runs.map(r => shellQuote(r.id)).join(" ");
-  const absolute = runs.some(r => r.id.startsWith("/"));
-  $("#names-msg").textContent = !runs.length ? "No run listed."
-    : `${runs.length} run folder${runs.length === 1 ? "" : "s"}` + (absolute ? "" : " · relative to the monitor's working folder");
-}
-function toggleRunNames() {
-  const box = $("#names-box");
-  box.hidden = !box.hidden;
-  $("#names-btn").setAttribute("aria-expanded", String(!box.hidden));
-  if (!box.hidden) { const matches = runMatcher(); renderRunNames(state.runs.filter(r => matches(r.id))); }
 }
 
 // Lifecycle of a run (server: not_started, training, trained, evaluating,
@@ -2124,9 +2095,34 @@ function renderBoard() {
           }),
           statusFilter.length ? el("button", { class: "btn ghost", type: "button", text: "All", title: "Show every status",
             onclick: () => { b.statusFilter = []; save(); renderBoard(); } }) : null)),
+      boardNamesBox(rows),
       el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Columns" }), chips),
       rows.length ? el("div", { class: "board-table-wrap" }, el("table", { class: "board-table" }, colgroup, el("thead", {}, head), el("tbody", {}, ...body)))
         : el("div", { class: "placeholder-inline", text: b.scope === "selected" ? "No runs selected in the sidebar." : "No run matches the sidebar filter." })));
+}
+
+// Folders of the runs shown in the leaderboard (table order; an aggregated row
+// counts as its runs), separated by spaces, to paste in a shell (e.g. rm -rf
+// <list>). Run ids are the folders relative to the monitor server's working
+// directory (absolute when outside it).
+function shellQuote(text) {
+  return /^[A-Za-z0-9_.\/=,+:@%-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+function boardNamesBox(rows) {
+  const ids = rows.flatMap(r => (r.group ? r.members.map(x => x.id) : [r.id]));
+  const text = el("input", { class: "names-text", readonly: true, spellcheck: "false", "aria-label": "Folders of the runs shown, separated by spaces",
+    title: "Folders of the runs in the table (table order; an aggregated row counts as its runs), separated by spaces, e.g. for rm -rf",
+    onfocus: e => e.target.select() });
+  text.value = ids.map(shellQuote).join(" ");
+  const copy = el("button", { class: "btn ghost", type: "button", text: "Copy", title: "Copy the run folders", onclick: async () => {
+    try { await navigator.clipboard.writeText(text.value); copy.textContent = "Copied"; }
+    catch (e) { text.focus(); text.select(); copy.textContent = "Press Ctrl+C"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+  } });
+  const absolute = ids.some(id => id.startsWith("/"));
+  const label = el("span", { class: "ctl-label", text: `Run folders (${ids.length})`,
+    title: absolute ? "" : "Relative to the folder the monitor was started from" });
+  return el("div", { class: "board-cols names-box" }, label, text, copy);
 }
 
 function runKeyCell(r, label) {
@@ -2331,13 +2327,6 @@ function init() {
   $("#side-collapse").addEventListener("click", () => setSidebar(true));
   $("#side-expand").addEventListener("click", () => setSidebar(false));
   applySidebar();
-  $("#names-btn").addEventListener("click", toggleRunNames);
-  $("#names-copy").addEventListener("click", async () => {
-    const text = $("#names-text");
-    try { await navigator.clipboard.writeText(text.value); $("#names-copy").textContent = "Copied"; }
-    catch (e) { text.focus(); text.select(); $("#names-copy").textContent = "Press Ctrl+C"; }
-    setTimeout(() => { $("#names-copy").textContent = "Copy"; }, 1600);
-  });
   $("#clear-sel").addEventListener("click", () => { state.selected = []; state.slots = {}; save(); renderSidebar(); renderPanes(); });
   $("#add-root-form").addEventListener("submit", async e => {
     e.preventDefault();
