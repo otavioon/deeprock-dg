@@ -14,6 +14,7 @@ ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed erm_fixed_bs rsc
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau
+SKIP_RUNNING="on"   # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
 SEEDS="0 1 2"
 
 COUNTER=0
@@ -23,7 +24,7 @@ for algorithm_config in $ALGORITHMS_CONFIGS; do
             for head in $HEADS; do 
                 for seed in $SEEDS; do 
                     for exp in $EXPS; do   
-                        sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config --batch-size-finder $BSF --lr-plateau $PLATEAU
+                        sbatch ./eval_deeplab_toptop.sh --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config --batch-size-finder $BSF --lr-plateau $PLATEAU --skip-running $SKIP_RUNNING
                         COUNTER=$((COUNTER + 1))
                     done
                 done

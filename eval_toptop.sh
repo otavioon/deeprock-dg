@@ -27,6 +27,7 @@ STAGES="train+evaluate"
 BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | on | off
 PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
+SKIP_RUNNING="off"  # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
 CKPT=""             # ncs/dinov2 only: weights to load (default: the model's pretrained checkpoint)
 
 # Tasks to run, for every backbone (empty = script default: task_images in eval_<backbone>.py).
@@ -61,6 +62,8 @@ Options:
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
   --lr-plateau config|on|off         ReduceLROnPlateau on val_loss (default: config)
+  --skip-running [on|off]   Skip runs (task, seed) that are training: TRAIN_START and no TRAIN_DONE
+                            (runs that crashed during training look the same and are skipped too) (default: off)
   --tasks "T1 T2"           Tasks to run (default: TASKS at the top of this file)
   -h, --help                Show this help
 USAGE
@@ -82,6 +85,8 @@ while [[ $# -gt 0 ]]; do
         --batch-size-finder) BSF="$2"; shift 2 ;;
         --lr-plateau) PLATEAU="$2"; shift 2 ;;
         --tasks) TASKS_OVERRIDE="$2"; shift 2 ;;
+        --skip-running)
+            if [[ "$2" == "on" || "$2" == "off" ]]; then SKIP_RUNNING="$2"; shift 2; else SKIP_RUNNING="on"; shift; fi ;;
         -h|--help) usage 0 ;;
         *) echo "Unknown option: $1"; usage 1 ;;
     esac
@@ -186,6 +191,7 @@ fi
 [[ "$BSF" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-batch-size-finder"
 [[ "$PLATEAU" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --lr-plateau"
 [[ "$PLATEAU" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-lr-plateau"
+[[ "$SKIP_RUNNING" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --skip-running"
 
 TASKS_ARG=""
 if [[ ${#TASKS[@]} -gt 0 ]]; then
@@ -203,6 +209,7 @@ echo "ALGORITHM_CONFIG=$ALGORITHM_CONFIG"
 echo "STAGES=$STAGES"
 echo "BATCH_SIZE_FINDER=$BSF"
 echo "LR_PLATEAU=$PLATEAU"
+echo "SKIP_RUNNING=$SKIP_RUNNING"
 echo "TASKS=${TASKS[*]:-(script default)}"
 echo "SCRIPT=$SCRIPT $EXTRA_ARGS"
 

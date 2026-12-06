@@ -21,6 +21,7 @@ task_images = {
     # "channel_identification:cigChannel": (256, 256),
     # "faults:thebe": (96, 96),
     # "salt:tgs": (112, 112),
+    # "salt:tgs_augmented": (112, 112),                # training split augmented
     # "seismic_attribute_computation:F3:envelope": (256, 704),
     # "seismic_attribute_computation:F3:semblance": (256, 704),
     # "super_resolution:seismic_super_resolution": (128, 128),

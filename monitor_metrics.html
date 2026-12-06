@@ -491,6 +491,9 @@ function newBoard() {
     splitRun: false,              // run path -> model, head, pretrain, scenario, algo, args, task, dataset, run
     aggregate: false,             // group runs differing only in run_no: count, mean ± std
     statusFilter: [],             // statuses shown ([] = all)
+    source: "train",              // "train" (train/metrics.csv, row picked by the criterion) | "evaluate"
+    evalCkpt: "best_val",         // source "evaluate": the evaluate/<ckpt>/metrics.csv shown
+    evalColumns: [],              // source "evaluate": metric columns ([] = defaults)
   };
 }
 function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
@@ -504,6 +507,7 @@ const state = {
   selected: [],           // run ids, selection order
   slots: {},              // run id -> palette slot (0..7), stable while selected
   data: {},               // run id -> {series: {metric: [[epoch, step, value]]}, mtime}
+  evals: {},              // run id -> {evaluations: {ckpt: {vals: {metric: value}, mtime}}} (leaderboard, source "evaluate")
   panes: [],              // [{id, metrics: [], log, table, wide, height}]
   hover: "tooltip",       // hover readout: "tooltip" | "below" | "off"
   currentView: null,      // name of the saved view last loaded/saved
@@ -657,6 +661,14 @@ async function refreshAll() {
       const qs = wanted.slice(i, i + 40).map(id => "run=" + encodeURIComponent(id)).join("&");
       const metrics = await api("api/metrics?" + qs);
       for (const [id, d] of Object.entries(metrics.runs)) state.data[id] = d;
+    }
+    if (state.screen === "board" && state.board.source === "evaluate") {
+      const ids = boardRunIds();
+      for (let i = 0; i < ids.length; i += 40) {
+        const qs = ids.slice(i, i + 40).map(id => "run=" + encodeURIComponent(id)).join("&");
+        const ev = await api("api/evaluations?" + qs);
+        for (const [id, d] of Object.entries(ev.runs)) state.evals[id] = d;
+      }
     }
     state.lastUpdate = Date.now();
     if (before !== state.selected.length) save();
@@ -1697,7 +1709,8 @@ function boardRunIds() {
 let boardFetchTimer = null;
 function fetchMissingBoardData() {
   clearTimeout(boardFetchTimer);
-  if (!boardRunIds().some(id => !state.data[id])) return;
+  const store = state.board.source === "evaluate" ? state.evals : state.data;
+  if (!boardRunIds().some(id => !state.data[id] || !store[id])) return;
   boardFetchTimer = setTimeout(refreshAll, 350);
 }
 
@@ -1802,9 +1815,19 @@ function pickRow(rows, criterion) {
   return best;
 }
 
+function evalResult(id) {
+  return state.evals[id]?.evaluations?.[state.board.evalCkpt] || null;
+}
+function evalCkpts(ids) {
+  const names = new Set();
+  for (const id of ids) for (const c of Object.keys(state.evals[id]?.evaluations || {})) names.add(c);
+  const order = ["best_val", "best_train", "last"];
+  return [...names].sort((a, b) => ((order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+}
 function boardMetrics(ids) {
   const names = new Set();
-  for (const id of ids) for (const m of Object.keys(state.data[id]?.series || {})) names.add(m);
+  const evalMode = state.board.source === "evaluate";
+  for (const id of ids) for (const m of Object.keys(evalMode ? evalResult(id)?.vals || {} : state.data[id]?.series || {})) names.add(m);
   return [...names].sort((a, b) => {
     const order = m => (m.startsWith("train") ? 0 : m.startsWith("val") ? 1 : m.startsWith("test") ? 2 : 3);
     return order(a) - order(b) || a.localeCompare(b);
@@ -1813,6 +1836,10 @@ function boardMetrics(ids) {
 
 function boardColumns(available) {
   const b = state.board;
+  if (b.source === "evaluate") {
+    if (b.evalColumns.length) return b.evalColumns.filter(m => available.includes(m));
+    return ["test_loss", ...available.filter(m => m.startsWith("test_") && m !== "test_loss").slice(0, 5)].filter(m => available.includes(m));
+  }
   let cols = b.columns.filter(m => available.includes(m));
   if (!b.columns.length) cols = ["val_loss", "train_loss", ...available.filter(m => m.startsWith("test_")).slice(0, 4)].filter(m => available.includes(m));
   const crit = parseCriterion(b.criterion);
@@ -1827,7 +1854,12 @@ function renderBoard() {
   const ids = boardRunIds();
   const available = boardMetrics(ids);
   const metricCols = boardColumns(available);
-  const crit = parseCriterion(b.criterion);
+  const evalMode = b.source === "evaluate";
+  const colsKey = evalMode ? "evalColumns" : "columns";
+  // evaluate mode: no criterion (each run shows evaluate/<ckpt>/metrics.csv)
+  const crit = evalMode ? { kind: "eval" } : parseCriterion(b.criterion);
+  const pickedLabel = evalMode ? `evaluate/${b.evalCkpt}/metrics.csv` : `the epoch with the ${criterionLabel(b.criterion)}`;
+  const missingLabel = evalMode ? `evaluate/${b.evalCkpt}` : (crit.metric || "data");
 
   // ---- rows (one per run)
   const parts = ids.map(id => id.split("/"));
@@ -1837,10 +1869,11 @@ function renderBoard() {
   let rows = ids.map(id => {
     const data = state.data[id];
     const epochs = data ? epochRows(data) : [];
-    const chosen = data ? pickRow(epochs, b.criterion) : null;
+    const ev = evalMode ? evalResult(id) : null;
+    const chosen = evalMode ? (ev ? { e: null, s: null, vals: ev.vals, mtime: ev.mtime } : null) : data ? pickRow(epochs, b.criterion) : null;
     const run = runsById.get(id);
     return { id, run, st: runStatus(run), parsed: parseRunName(run, id), label: id.split("/").slice(common).join("/") || id,
-      loaded: !!data, chosen, current: epochs.length ? epochs[epochs.length - 1].e : null,
+      loaded: evalMode ? !!state.evals[id] : !!data, chosen, current: epochs.length ? epochs[epochs.length - 1].e : null,
       planned: run?.planned_epochs ?? null,
       vals: Object.fromEntries(metricCols.map(m => [m, chosen?.vals[m]])) };
   });
@@ -1879,8 +1912,12 @@ function renderBoard() {
          render: r => (!r.loaded ? "…" : r.current == null ? "–" : r.planned ? `${r.current} / ${r.planned - 1}` : String(r.current)),
          title: r => r.planned ? `latest epoch logged: ${r.current ?? "–"} (epochs count from 0; the last planned epoch is ${r.planned - 1}, i.e. ${r.planned} epochs, from run_info.yaml)` : "latest epoch logged in metrics.csv (counting from 0)" },
        { key: "#updated", label: "updated", width: 100, get: r => r.st.idle, render: r => (r.st.idle == null ? "–" : ago(r.st.idle)), cls: r => (r.st.key === "stalled" ? "stale" : "") },
-       { key: "#epoch", label: "picked epoch", width: 100, get: r => r.chosen?.e, render: r => (r.loaded ? String(r.chosen?.e ?? "–") : "…") },
-       { key: "#step", label: "picked step", width: 95, get: r => r.chosen?.s, render: r => (r.loaded ? String(r.chosen?.s ?? "–") : "…") }];
+       ...(evalMode
+         ? [{ key: "#evaluated", label: "evaluated", width: 100, get: r => r.chosen?.mtime,
+              render: r => (!r.loaded ? "…" : r.chosen?.mtime == null || !state.serverTime ? "–" : ago(Math.max(0, state.serverTime - r.chosen.mtime))),
+              title: r => (r.chosen?.mtime ? `evaluate/${b.evalCkpt}/metrics.csv written ${new Date(r.chosen.mtime * 1000).toLocaleString()}` : `no finished evaluate/${b.evalCkpt}/metrics.csv`) }]
+         : [{ key: "#epoch", label: "picked epoch", width: 100, get: r => r.chosen?.e, render: r => (r.loaded ? String(r.chosen?.e ?? "–") : "…") },
+            { key: "#step", label: "picked step", width: 95, get: r => r.chosen?.s, render: r => (r.loaded ? String(r.chosen?.s ?? "–") : "…") }])];
   const metricColumns = metricCols.map(m => ({
     key: m, label: b.aggregate ? `${m} (mean ± std)` : m, metric: m, width: b.aggregate ? 170 : 130, crit: m === crit.metric,
     get: r => r.vals[m],
@@ -1902,8 +1939,11 @@ function renderBoard() {
   }));
   const columns = [{ key: "#rank", label: "#", fixed: true, width: 44 }, ...idCols, ...stateCols, ...metricColumns];
   const firstId = idCols[0].key;
+  // evaluate mode: by the first metric column that is not a loss (best first)
+  const evalSortMetric = evalMode ? (metricCols.find(m => !lowerIsBetter(m)) || metricCols[0]) : null;
   let sort = b.sort && columns.some(c => c.key === b.sort.key && !c.fixed) ? b.sort
-    : crit.metric ? { key: crit.metric, dir: crit.kind === "max" ? -1 : 1 } : { key: firstId, dir: 1 };
+    : crit.metric ? { key: crit.metric, dir: crit.kind === "max" ? -1 : 1 }
+    : evalSortMetric ? { key: evalSortMetric, dir: lowerIsBetter(evalSortMetric) ? 1 : -1 } : { key: firstId, dir: 1 };
   // the sort column may not exist yet (data still loading, metric absent): by name
   if (!columns.some(c => c.key === sort.key && !c.fixed)) sort = { key: firstId, dir: 1 };
   const sortCol = columns.find(c => c.key === sort.key);
@@ -1923,17 +1963,25 @@ function renderBoard() {
       el("button", { "aria-pressed": String(b.scope === v), title: v === "filtered" ? "All runs matching the sidebar filter" : "The runs selected in the sidebar",
         onclick: () => { b.scope = v; save(); renderBoard(); fetchMissingBoardData(); }, text })));
 
-  const critSelect = el("select", { class: "select", "aria-label": "Row picked for each run",
+  const critSelect = el("select", { class: "select", "aria-label": evalMode ? "Evaluated checkpoint shown for each run" : "Row picked for each run",
     onchange: e => {
+      if (evalMode) { b.evalCkpt = e.target.value; b.sort = null; save(); renderBoard(); return; }
       if (e.target.value === "__custom") { customForm.hidden = false; e.target.value = b.criterion; return; }
       b.criterion = e.target.value; b.sort = null; save(); renderBoard();
     } });
-  const allCriteria = [...BUILTIN_CRITERIA, ...b.custom.filter(c => !BUILTIN_CRITERIA.includes(c))];
-  if (!allCriteria.includes(b.criterion)) allCriteria.push(b.criterion);
-  for (const c of allCriteria) critSelect.append(el("option", { value: c, text: criterionLabel(c) }));
-  critSelect.append(el("option", { value: "__custom", text: "+ Custom criterion…" }));
-  critSelect.value = b.criterion;
-  const isCustom = b.custom.includes(b.criterion) && !BUILTIN_CRITERIA.includes(b.criterion);
+  if (evalMode) {
+    const ckpts = evalCkpts(ids);
+    if (!ckpts.includes(b.evalCkpt)) ckpts.push(b.evalCkpt);
+    for (const c of ckpts) critSelect.append(el("option", { value: c, text: `evaluate/${c}` }));
+    critSelect.value = b.evalCkpt;
+  } else {
+    const allCriteria = [...BUILTIN_CRITERIA, ...b.custom.filter(c => !BUILTIN_CRITERIA.includes(c))];
+    if (!allCriteria.includes(b.criterion)) allCriteria.push(b.criterion);
+    for (const c of allCriteria) critSelect.append(el("option", { value: c, text: criterionLabel(c) }));
+    critSelect.append(el("option", { value: "__custom", text: "+ Custom criterion…" }));
+    critSelect.value = b.criterion;
+  }
+  const isCustom = !evalMode && b.custom.includes(b.criterion) && !BUILTIN_CRITERIA.includes(b.criterion);
   const removeCrit = isCustom ? el("button", { class: "btn ghost icon", type: "button", title: "Remove this custom criterion", "aria-label": "Remove this custom criterion",
     onclick: () => { b.custom = b.custom.filter(c => c !== b.criterion); b.criterion = "min:val_loss"; b.sort = null; save(); renderBoard(); } }, xIcon()) : null;
 
@@ -1954,10 +2002,10 @@ function renderBoard() {
   const chips = el("div", { class: "chips" });
   metricCols.forEach(m => chips.append(el("span", { class: "chip", title: m }, el("span", { text: m }),
     el("button", { title: `Remove column ${m}`, "aria-label": `Remove column ${m}`, onclick: () => {
-      b.columns = (b.columns.length ? b.columns : metricCols).filter(x => x !== m); if (!b.columns.length) b.columns = ["__none__"];
+      b[colsKey] = (b[colsKey].length ? b[colsKey] : metricCols).filter(x => x !== m); if (!b[colsKey].length) b[colsKey] = ["__none__"];
       save(); renderBoard(); } }, xIcon()))));
   const addCol = el("select", { class: "select add-metric", "aria-label": "Add column",
-    onchange: e => { if (!e.target.value) return; b.columns = [...(b.columns.length ? b.columns.filter(x => x !== "__none__") : metricCols), e.target.value]; save(); renderBoard(); } });
+    onchange: e => { if (!e.target.value) return; b[colsKey] = [...(b[colsKey].length ? b[colsKey].filter(x => x !== "__none__") : metricCols), e.target.value]; save(); renderBoard(); } });
   const remaining = available.filter(m => !metricCols.includes(m));
   addCol.append(el("option", { value: "", text: remaining.length ? "+ Add column" : (available.length ? "All metrics shown" : "No metrics loaded yet") }));
   for (const m of remaining) addCol.append(el("option", { value: m, text: m }));
@@ -2004,20 +2052,23 @@ function renderBoard() {
       el("div", { class: "board-head" },
         el("div", {}, el("h2", { text: "Leaderboard" }),
           el("div", { class: "sub", text: (b.aggregate ? `${rows.length} group${rows.length === 1 ? "" : "s"} of ${runCount} run${runCount === 1 ? "" : "s"} (same experiment, different run_no)` : `${runCount} run${runCount === 1 ? "" : "s"}`)
-            + ` · each run: the epoch with the ${criterionLabel(b.criterion)}`
-            + (loading ? ` · loading ${loading}…` : "") + (missing ? ` · ${missing} without ${crit.metric || "data"}` : "")
-            + (hidden ? ` · ${hidden} hidden (no ${crit.metric || "data"})` : "")
+            + ` · each run: ${pickedLabel}`
+            + (loading ? ` · loading ${loading}…` : "") + (missing ? ` · ${missing} without ${missingLabel}` : "")
+            + (hidden ? ` · ${hidden} hidden (no ${missingLabel})` : "")
             + (filteredOut ? ` · ${filteredOut} hidden by the status filter` : "") })),
         csvBtn),
       el("div", { class: "board-controls" },
         el("label", { class: "ctl" }, el("span", { text: "Runs" }), scope),
         el("label", { class: "ctl" }, el("span", { text: "Row per run" }), critSelect, removeCrit),
+        el("label", { class: "table-opt", title: "Show each run's final test results from evaluate/<ckpt>/metrics.csv (the checkpoint is chosen in \"Row per run\") instead of a row of train/metrics.csv" },
+          el("input", { type: "checkbox", ...(evalMode ? { checked: true } : {}), onchange: e => { b.source = e.target.checked ? "evaluate" : "train"; b.sort = null; save(); renderBoard(); fetchMissingBoardData(); } }),
+          el("span", { text: "Evaluation results (evaluate/<ckpt>/metrics.csv)" })),
         el("label", { class: "table-opt", title: "Bold the best value of each metric column (lowest for loss/error metrics, highest otherwise)" },
           el("input", { type: "checkbox", ...(b.highlightBest ? { checked: true } : {}), onchange: e => { b.highlightBest = e.target.checked; save(); renderBoard(); } }),
           el("span", { text: "Highlight best" })),
-        el("label", { class: "table-opt", title: "Hide runs that never logged the criterion metric" },
+        el("label", { class: "table-opt", title: evalMode ? `Hide runs without a finished evaluate/${b.evalCkpt}/metrics.csv` : "Hide runs that never logged the criterion metric" },
           el("input", { type: "checkbox", ...(b.hideEmpty ? { checked: true } : {}), onchange: e => { b.hideEmpty = e.target.checked; save(); renderBoard(); } }),
-          el("span", { text: "Hide runs without the criterion metric" })),
+          el("span", { text: evalMode ? "Hide runs without this evaluation" : "Hide runs without the criterion metric" })),
         el("label", { class: "table-opt", title: "Split <model>_<head>_<pretrain>_<scenario>_<key>=<value>/<task>/<dataset>/<run_no> into columns" },
           el("input", { type: "checkbox", ...(b.splitRun ? { checked: true } : {}), onchange: e => { b.splitRun = e.target.checked; b.sort = null; save(); renderBoard(); } }),
           el("span", { text: "Split run name into columns" })),
@@ -2088,7 +2139,7 @@ function downloadBoardCsv(columns, rows) {
     lines.push(line.map(esc).join(","));
   }
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
-  const a = el("a", { href: URL.createObjectURL(blob), download: `leaderboard_${state.board.criterion.replace(/[^a-z0-9_-]+/gi, "_")}.csv` });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `leaderboard_${(state.board.source === "evaluate" ? `evaluate_${state.board.evalCkpt}` : state.board.criterion).replace(/[^a-z0-9_-]+/gi, "_")}.csv` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

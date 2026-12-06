@@ -148,6 +148,31 @@
     - name: perc=100
       num_samples: 2800
       total_batches: 350
+- dataset: salt:tgs_augmented
+  train_samples: 2800
+  batch_size: 8
+  data_sizes:
+    - name: samples=2
+      num_samples: 2
+      total_batches: 1
+    - name: samples=10
+      num_samples: 10
+      total_batches: 2
+    - name: perc=1
+      num_samples: 28
+      total_batches: 4
+    - name: perc=5
+      num_samples: 140
+      total_batches: 18
+    - name: perc=10
+      num_samples: 280
+      total_batches: 35
+    - name: perc=50
+      num_samples: 1400
+      total_batches: 175
+    - name: perc=100
+      num_samples: 2800
+      total_batches: 350
 - dataset: seismic_attribute_computation:F3:envelope
   train_samples: 351
   batch_size: 8

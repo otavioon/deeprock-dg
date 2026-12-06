@@ -40,6 +40,9 @@ class DeepRockTask:
     # test_<loss|metric> to train/metrics.csv (monitoring only: checkpoint
     # selection still uses val_loss). Overridable via benchmark(test_during_validation=...).
     test_during_validation = False
+    # Metrics computed on the test set during validation (names of `metrics`);
+    # None = the full test metric set.
+    test_during_validation_metrics = None
 
     def __init__(self, datamodule_cls, fast_mode=False, **datamodule_kwargs):
         self.datamodule = None
@@ -69,6 +72,14 @@ class DeepRockTask:
         metrics = self.metrics
         if self.fast_mode and self.default_metric is not None:
             metrics = {self.default_metric: metrics[self.default_metric]}
+        return metrics
+
+    @property
+    def val_test_metrics(self):
+        """New metric instances for the test set evaluated during validation."""
+        metrics = self.test_metrics
+        if self.test_during_validation_metrics is not None:
+            metrics = {k: metrics[k] for k in self.test_during_validation_metrics}
         return metrics
 
     @property

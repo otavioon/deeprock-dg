@@ -239,6 +239,50 @@ class MetricsStore:
             self._cache[path] = (stat.st_mtime, stat.st_size, data)
         return {"id": run_id, "mtime": stat.st_mtime, **data}
 
+    def _parse_evaluation(self, path: Path) -> Optional[dict]:
+        """Final result of evaluate/<ckpt>/metrics.csv: the row(s) logged at
+        the end of the test epoch (with `epoch` set; the other rows are per
+        batch). `epoch_test_<metric>` is reported as `test_<metric>`, like
+        train/metrics.csv. None while the evaluation has not finished."""
+        vals: Dict[str, float] = {}
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if self._number(row.get("epoch")) is None:
+                    continue
+                for key, raw in row.items():
+                    if key is None or key in INDEX_COLUMNS:
+                        continue
+                    value = self._number(raw)
+                    if value is not None:
+                        vals[key[len("epoch_"):] if key.startswith("epoch_test_") else key] = value
+        return {"vals": vals} if vals else None
+
+    def evaluations(self, run_id: str) -> dict:
+        """{ckpt_name: {"vals": {...}, "mtime"}} for every evaluate/<ckpt>/metrics.csv of the run."""
+        with self.lock:
+            run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            self.scan()
+            with self.lock:
+                run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            raise KeyError(run_id)
+        out = {}
+        for path in sorted((run_dir / "evaluate").glob("*/metrics.csv")):
+            try:
+                stat = path.stat()
+                cached = self._cache.get(path)
+                if cached and cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+                    data = cached[2]
+                else:
+                    data = self._parse_evaluation(path)
+                    self._cache[path] = (stat.st_mtime, stat.st_size, data)
+            except (OSError, csv.Error):
+                continue
+            if data is not None:
+                out[path.parent.name] = {**data, "mtime": stat.st_mtime}
+        return {"id": run_id, "evaluations": out}
+
 
 class ViewsStore:
     """Named views (log folders, runs, panes, ...) and default display
@@ -372,6 +416,8 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                     url_path = "/api/add_root"
                 elif path.endswith("/api/metrics"):
                     url_path = "/api/metrics"
+                elif path.endswith("/api/evaluations"):
+                    url_path = "/api/evaluations"
                 elif path.endswith("/api/views"):
                     url_path = "/api/views"
                 elif path.endswith("/api/settings"):
@@ -413,6 +459,14 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                             out[run_id] = store.metrics(run_id)
                         except (KeyError, OSError) as e:
                             out[run_id] = {"id": run_id, "error": str(e), "series": {}}
+                    self._json({"runs": out, "time": time.time()})
+                elif url_path == "/api/evaluations":
+                    out = {}
+                    for run_id in query.get("run", []):
+                        try:
+                            out[run_id] = store.evaluations(run_id)
+                        except (KeyError, OSError) as e:
+                            out[run_id] = {"id": run_id, "error": str(e), "evaluations": {}}
                     self._json({"runs": out, "time": time.time()})
                 else:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)

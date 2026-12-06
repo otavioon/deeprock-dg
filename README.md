@@ -266,6 +266,7 @@ python eval_sfm.py --help
 | `--lr` | Learning rate (default `1e-4`) |
 | `--tasks` | Subset of the script's tasks (`task_images` in the script) |
 | `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
+| `--skip-running` | Skip runs that are training: `TRAIN_START` without `TRAIN_DONE`. A run that crashed during training looks the same and is skipped too (re-run it without the flag). `eval_toptop.sh --skip-running`; on in the `submit_all_*.sh` scripts (`SKIP_RUNNING`) |
 | `--[no-]batch-size-finder` | Search the largest training batch size that fits in memory before training. Overrides the algorithm config's `batch_size_finder` (default: on) |
 | `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations). Overrides the algorithm config's `reduce_lr_on_plateau` (default: on) |
 | `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: 20 for regular, 50 for fewshot |
@@ -477,6 +478,13 @@ ssh -L 8050:localhost:8050 <node>
     val_loss** (default), **last epoch**, **min train_loss**, or a custom
     **min/max of any metric** (*+ Custom criterion…*; custom ones are kept
     and can be removed).
+  - **Evaluation results:** with *Evaluation results
+    (evaluate/<ckpt>/metrics.csv)* checked, each run shows instead its final
+    test results from `evaluate/<ckpt>/metrics.csv` (`epoch_test_<metric>`
+    shown as `test_<metric>`, plus `test_loss`), and *Row per run* picks the
+    checkpoint (`best_val`, `best_train`, `last`, ...). Unfinished
+    evaluations are left empty; the *evaluated* column shows when the file
+    was written.
   - **Run state:** the **status** and **current epoch** columns show
     whether a run is still going.
     - **status** follows the stage files of `benchmark()`:
@@ -611,7 +619,7 @@ df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", a
 | `experiment_metadata` | `None` | Text saved as `config.yaml` (filled in by the CLI and `run_benchmark`) |
 | `run_metadata` | `None` | Dict saved under `extra` in `run_info.yaml` |
 | `log_outputs` | `True` | Save copies of stdout/stderr to `outputs/` |
-| `test_during_validation` | task default | Also evaluate the test set at every validation during training (`test_loss`, `test_<metric>` in `train/metrics.csv`; monitoring only). For a checkpoint's epoch, they equal `test_loss` / `epoch_test_<metric>` in `evaluate/<ckpt>/metrics.csv`. Default: on for `facies:aicrowd_seamai`, off otherwise |
+| `test_during_validation` | task default | Also evaluate the test set at every validation during training (`test_loss`, `test_<metric>` in `train/metrics.csv`; monitoring only). For a checkpoint's epoch, they equal `test_loss` / `epoch_test_<metric>` in `evaluate/<ckpt>/metrics.csv`. Default: on for facies and salt (salt: only `test_tgs-iou`, at prediction threshold 0.5), off otherwise |
 | `batch_size_finder`, `batch_size_finder_kwargs` | `False` | Before training, search the largest training batch size that fits in memory (Lightning's BatchSizeFinder, starting from the task's batch size, capped by the training-set size and `max_batch_size`). Printed on screen and saved in `run_info.yaml`. Options: `mode` (`power`/`binsearch`), `steps_per_trial`, `max_trials`, `init_val`, `max_batch_size` |
 | `reduce_lr_on_plateau`, `reduce_lr_on_plateau_kwargs` | `False` | Multiply the learning rates by `factor` (0.5) when `val_loss` has not improved for `patience` (5) validations. Learning rates are logged as `lr/backbone`, `lr/head`; reductions go to `run_info.yaml`. Options: `monitor`, `factor`, `patience`, `threshold`, `cooldown`, `min_lr` |
 | `device_stats_every_n_steps` | `50` | Log GPU/CPU stats every N training steps and validation batches to `device_stats/metrics.csv` (`None` = off) |
@@ -626,6 +634,7 @@ df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", a
 | `facies:aicrowd_seamai_original` | same data, no augmentation | classes | cross-entropy | `miou-macro` | 8 / 1 |
 | `faults:thebe` | binary segmentation | 1 | BCE + Dice | `auprc` (+ BSDS ODS/OIS) | 1024 / 1 |
 | `salt:tgs` | binary segmentation | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
+| `salt:tgs_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
 | `binary_channel_identification:cigChannel` | binary segmentation | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
 | `channel_identification:cigChannel` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 128 / 256 |
 | `seismic_attribute_computation:F3:envelope` | regression | 1 | MSE | `psnr` | 8 / 1 |

@@ -161,3 +161,15 @@ class GaussianBlur(_Transform):
 
     def __str__(self):
         return f"GaussianBlur(sigma_range={self.sigma_range})"
+
+
+def seismic_augmentation() -> List[_Transform]:
+    """Training augmentation shared by the augmented dataset variants
+    (facies:aicrowd_seamai, salt:tgs_augmented). Each step is applied
+    independently with probability 0.5, after normalization/padding: amplitude
+    scaling by a factor in [0.8, 1.25], then a Gaussian blur with sigma in
+    [0.5, 1.5] px. Labels are not changed."""
+    return [
+        RandomApply(AmplitudeScaling(scale_range=(0.8, 1.25)), p=0.5),
+        RandomApply(GaussianBlur(sigma_range=(0.5, 1.5)), p=0.5),
+    ]

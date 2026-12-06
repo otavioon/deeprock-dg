@@ -2,7 +2,7 @@ from minerva.transforms.transform import CastTo, TransformPipeline
 
 from deeprock.datamodules.base import DeepRockDataModule
 from deeprock.utils.data import NumpyFolderReader
-from deeprock.utils.transforms import AmplitudeScaling, GaussianBlur, RandomApply
+from deeprock.utils.transforms import seismic_augmentation
 
 
 def _seamai_readers():
@@ -36,12 +36,6 @@ class FaciesDataModule(DeepRockDataModule):
         # with sigma in [0.5, 1.5] px. Validation and test are not augmented.
         "aicrowd_seamai": {
             **_SEAMAI,
-            "train_data_transforms": TransformPipeline(
-                [
-                    RandomApply(AmplitudeScaling(scale_range=(0.8, 1.25)), p=0.5),
-                    RandomApply(GaussianBlur(sigma_range=(0.5, 1.5)), p=0.5),
-                    CastTo("float32"),
-                ]
-            ),
+            "train_data_transforms": TransformPipeline([*seismic_augmentation(), CastTo("float32")]),
         },
     }

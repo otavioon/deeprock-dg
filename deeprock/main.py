@@ -49,6 +49,8 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "facies:aicrowd_seamai_original": (FaciesTask, {"dataset": "aicrowd_seamai_original"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
+    # Same data, training split augmented as facies:aicrowd_seamai
+    "salt:tgs_augmented": (SaltTask, {"dataset": "tgs_augmented"}),
     "seismic_attribute_computation:F3:envelope": (
         SeismicAttributeTask,
         {"dataset": "F3", "attribute": "envelope"},
@@ -88,6 +90,14 @@ def mark_done(done_file: str):
         with open(done_file, "w") as f:
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             f.write(now)
+
+
+def is_training(run_dir: PathLike) -> bool:
+    """True if the run's control files say it is training: TRAIN_START
+    exists and TRAIN_DONE does not (also true for a run that crashed or was
+    killed during training)."""
+    run_dir = Path(run_dir)
+    return (run_dir / "TRAIN_START").exists() and not (run_dir / "TRAIN_DONE").exists()
 
 
 def write_run_info(path: Path, **kwargs):
@@ -197,6 +207,7 @@ def benchmark(
     drop_last_train: bool = True,
     progress_bar_refresh_rate: Optional[int] = 1,
     skip_completed: bool = False,
+    skip_running: bool = False,
     dry_run: bool = False,
     fast_mode: bool = False,
     bsds_path: PathLike = None,
@@ -213,12 +224,20 @@ def benchmark(
 
     Parameters
     ----------
+    skip_completed : bool, default False
+        Skip the stages already completed (TRAIN_DONE / EVALUATE_DONE).
+    skip_running : bool, default False
+        Do nothing if the run (task, execution_id) is training, according to
+        its control files: TRAIN_START exists and TRAIN_DONE does not (see
+        `is_training`). A run that crashed or was killed during training
+        looks the same, so it is skipped too: re-run it without
+        skip_running (or delete its TRAIN_START).
     test_during_validation : bool, optional
         Also evaluate the test set at every validation during training and log
         `test_loss` / `test_<metric>` to train/metrics.csv (monitoring
         only; checkpoints are still selected by val_loss). None uses the task
         default (`DeepRockTask.test_during_validation`: True for
-        facies:aicrowd_seamai, False otherwise).
+        facies and salt, False otherwise; salt logs only test_tgs-iou).
     batch_size_finder : bool, default False
         Before training, search the largest training batch size that fits in
         memory (Lightning's BatchSizeFinder, starting from the configured batch
@@ -265,6 +284,15 @@ def benchmark(
         raise ValueError(
             f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
         )
+
+    if skip_running and not dry_run:
+        _run_dir = logs_dir / os.path.join(*task.lower().split(":")) / str(execution_id)
+        if is_training(_run_dir):
+            print(
+                f"Run {_run_dir} is training (TRAIN_START from "
+                f"{(_run_dir / 'TRAIN_START').read_text().strip() or '?'}, no TRAIN_DONE). Skipping..."
+            )
+            return
 
     # Task kwargs is the dataset kwargs for the selected
     task_kwargs = selected_task[1]
@@ -360,9 +388,9 @@ def benchmark(
         train_metrics=deeprock_task.train_metrics,
         val_metrics=deeprock_task.val_metrics,
         test_metrics=deeprock_task.test_metrics,
-        # Test set during training: same metric set as the final test
-        # (task.test_metrics builds new instances, not shared with test_metrics)
-        val_test_metrics=deeprock_task.test_metrics if test_during_validation else None,
+        # Test set during training: the final test's metric set, or the
+        # task's subset (test_during_validation_metrics); new instances
+        val_test_metrics=deeprock_task.val_test_metrics if test_during_validation else None,
         optimizer=optimizer,
         bsds_path=bsds_path,
     )

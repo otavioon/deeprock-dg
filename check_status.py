@@ -97,6 +97,7 @@ tasks = [
     "facies/aicrowd_seamai_original",
     "faults/thebe",
     "salt/tgs",
+    "salt/tgs_augmented",
     "seismic_attribute_computation/f3/envelope",
     "seismic_attribute_computation/f3/semblance",
     "super_resolution/seismic_super_resolution"

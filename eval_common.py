@@ -23,6 +23,7 @@ import yaml
 from torch import nn
 
 from deeprock.cli import run_benchmark
+from deeprock.main import is_training
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ALGORITHM_CONFIGS_FILE = os.path.join(SCRIPT_DIR, "algorithm_configs.yaml")
@@ -162,6 +163,13 @@ def build_parser(spec: EvalSpec) -> argparse.ArgumentParser:
         help="Skip completed stages (default depends on the backbone/eval type)",
     )
     parser.add_argument(
+        "--skip-running",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Skip runs that are training: TRAIN_START and no TRAIN_DONE (a run that crashed "
+        "during training looks the same and is skipped too). Default: off",
+    )
+    parser.add_argument(
         "--batch-size-finder",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -294,6 +302,12 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                 f"\n\tfreeze_backbone: {args.freeze}\n\tseed: {args.seed}\n\trandom: {args.random}"
                 f"\n\tnorm: {norm}\n\t{exp_kwargs}\n\tLog dir: {logs_dir}"
             )
+            if args.skip_running:
+                # checked again by benchmark(); here it avoids building the backbone
+                run_dir = os.path.join(logs_dir, *task.lower().split(":"), str(args.seed))
+                if is_training(run_dir):
+                    print(f"\tSkipping: {run_dir} is training (TRAIN_START, no TRAIN_DONE)")
+                    continue
             backbone = spec.build_backbone(task, spec.task_images[task], args)
 
             # config.yaml: every benchmark() argument (jsonargparse format).
@@ -316,6 +330,7 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                 enforce_interpolation=False if "regression" in args.prediction_head else True,
                 execution_id=args.seed,
                 skip_completed=args.skip_completed,
+                skip_running=args.skip_running,
                 stages=args.stages,
                 bsds_path=BSDS_PATH,
                 **options,
