@@ -96,6 +96,8 @@ tasks = [
     "binary_channel_identification/cigchannel_augmented",
     "facies/aicrowd_seamai",
     "facies/aicrowd_seamai_original",
+    "facies/f3",
+    "facies/f3_augmented",
     "faults/thebe",
     "salt/tgs",
     "salt/tgs_augmented",

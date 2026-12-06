@@ -25,6 +25,25 @@ _SEAMAI = {
 }
 
 
+def _f3_readers():
+    reader = (NumpyFolderReader, dict(sort_method=["text"]))
+    return {stage: (reader, reader) for stage in ("train", "val", "test")}
+
+
+_F3 = {
+    # Both variants read processed/facies/F3/<partition>/... (created by
+    # tasks/facies/F3/create_dataset.py). Same sections and partition as
+    # seismic_attribute_calculation:F3, with the facies labels (0..5).
+    # All sections are 255 x 701, so no target_size is needed.
+    "folder": "F3",
+    "partition": "partition_method_test_predefined_val_last",
+    "readers": _f3_readers(),
+    "data_transforms": TransformPipeline([CastTo("float32")]),
+    "label_transforms": TransformPipeline([CastTo("int64")]),
+    "out_channels": 6,
+}
+
+
 class FaciesDataModule(DeepRockDataModule):
     task = "facies"
     AVAILABLE_DATASETS = {
@@ -36,6 +55,13 @@ class FaciesDataModule(DeepRockDataModule):
         # with sigma in [0.5, 1.5] px. Validation and test are not augmented.
         "aicrowd_seamai": {
             **_SEAMAI,
+            "train_data_transforms": TransformPipeline([*seismic_augmentation(), CastTo("float32")]),
+        },
+        # F3 (no augmentation).
+        "f3": dict(_F3),
+        # Same data; the training split is augmented as aicrowd_seamai.
+        "f3_augmented": {
+            **_F3,
             "train_data_transforms": TransformPipeline([*seismic_augmentation(), CastTo("float32")]),
         },
     }
