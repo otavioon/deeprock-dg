@@ -7,13 +7,13 @@
 # EXPS="0 1 2"
 # HEADS="pup linear mlp-regression linear-regression"
 # SEEDS="0 1 2"
-VITS="l"
+VITS="b l"
 LRS="1e-3 1e-4"
 ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain    2=FT+Random
 HEADS="pup"
 # ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed"
-ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed erm_lr_reducer rsc_lr_reducer"
+ALGORITHMS_CONFIGS="erm_fixed rsc_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau

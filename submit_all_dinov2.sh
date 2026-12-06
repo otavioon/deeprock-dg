@@ -11,7 +11,7 @@ LRS="1e-3 1e-4"
 ETYPES="regular"
 EXPS="0"        # 0=Pretrained+FT, 1=Pretrained+Freeze, 2=Random+FT, 3=Random+Freeze
 HEADS="pup"
-ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed erm_lr_reducer rsc_lr_reducer"
+ALGORITHMS_CONFIGS="erm_fixed rsc_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau
