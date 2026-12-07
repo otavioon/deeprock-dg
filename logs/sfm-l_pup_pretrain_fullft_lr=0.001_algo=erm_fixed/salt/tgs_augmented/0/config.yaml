@@ -7,7 +7,7 @@ backbone:
     - 112
     global_pool: false
 task: salt:tgs_augmented
-data_dir: /tatu/unicamp_spfm/datasets/DeepRock
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
 logs_dir: logs/sfm-l_pup_pretrain_fullft_lr=0.001_algo=erm_fixed
 algorithm: erm
 algorithm_kwargs: {}
@@ -44,12 +44,7 @@ run_metadata:
     freeze: false
     seed: 0
     tasks:
-    - binary_channel_identification:cigChannel_augmented
-    - binary_channel_identification:cigChannel
     - salt:tgs_augmented
-    - salt:tgs
-    - facies:aicrowd_seamai_original
-    - facies:aicrowd_seamai
     lr: 0.001
     algorithm_config: erm_fixed
     stages: train+evaluate
