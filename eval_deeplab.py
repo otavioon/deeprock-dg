@@ -90,6 +90,11 @@ SPEC = EvalSpec(
         model_resolution=16,  # is it 8 or 16?
         channels=3,
     ),
+    # F3 sections (255 x 701) are fed unpadded: the CNN accepts any input size
+    task_benchmark_kwargs={
+        "facies:f3": {"model_resolution": None},
+        "facies:f3_augmented": {"model_resolution": None},
+    },
     logs_root={"regular": "logs", "fewshot": "logs_fewshot"},
     eval_defaults={
         "regular": dict(

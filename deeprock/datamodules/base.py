@@ -151,6 +151,11 @@ class DeepRockDataset(SimpleDataset):
 
         sl = [(pad_top, pad_top + h), (pad_left, pad_left + w)]
 
+        # A negative fill (e.g. -1 = ignored label) wraps around in unsigned
+        # arrays (uint8 -> 255), so use a signed type for it
+        if value is not None and value < 0 and np.issubdtype(data.dtype, np.unsignedinteger):
+            data = data.astype(np.int64)
+
         data = (
             np.pad(data, pad_width, mode="reflect")
             if value is None
