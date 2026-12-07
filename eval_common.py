@@ -40,6 +40,12 @@ NO_NORM_TASKS = [
     "seismic_attribute_computation:F3:semblance",
     "super_resolution:seismic_super_resolution",
 ]
+# Per-task benchmark() overrides; applied last, so they win over the spec, the
+# backbone and the experiment kwargs.
+TASK_BENCHMARK_OVERRIDES: Dict[str, Dict[str, Any]] = {
+    "facies:f3": {"model_resolution": None},
+    "facies:f3_augmented": {"model_resolution": None},
+}
 
 # Keys an experiment config (algorithm_configs.yaml) may set. Training options
 # missing from a config take TRAINING_OPTION_DEFAULTS; the --[no-]batch-size-finder
@@ -347,7 +353,13 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
                     "backbone_weights": backbone.weights,
                     **exp_meta,
                 },
-                **{**spec.benchmark_kwargs, **backbone.benchmark_kwargs, **eval_defaults, **exp_kwargs},
+                **{
+                    **spec.benchmark_kwargs,
+                    **backbone.benchmark_kwargs,
+                    **eval_defaults,
+                    **exp_kwargs,
+                    **TASK_BENCHMARK_OVERRIDES.get(task, {}),
+                },
             )
             print("-" * 80)
             print()
