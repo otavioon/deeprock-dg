@@ -222,3 +222,6 @@ utils/logs/
 slurm_logs/
 seismic-datasets/
 .cache/
+
+# Registry models smoke test (test_registry_models.py)
+logs_test_registry/
