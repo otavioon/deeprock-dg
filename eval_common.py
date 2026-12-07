@@ -33,7 +33,8 @@ DEFAULT_LR = 1e-4
 REGULAR_EPOCHS = 100
 EVAL_TYPES = ["regular", "fewshot"]
 
-DATA_DIR = "/tatu/unicamp_spfm/datasets/DeepRock"
+DATA_DIR = "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data"
+# DATA_DIR = "/tatu/unicamp_spfm/datasets/DeepRock"
 BSDS_PATH = "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500"
 NO_NORM_TASKS = [
     "seismic_attribute_computation:F3:envelope",

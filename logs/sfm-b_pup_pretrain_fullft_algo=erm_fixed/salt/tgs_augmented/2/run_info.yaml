@@ -99,9 +99,6 @@ extra:
     seed: 2
     tasks:
     - salt:tgs_augmented
-    - salt:tgs
-    - facies:aicrowd_seamai_original
-    - facies:aicrowd_seamai
     lr: 0.0001
     algorithm_config: erm_fixed
     stages: train+evaluate
@@ -136,13 +133,13 @@ environment:
   gpus:
   - NVIDIA A100-SXM4-80GB
 run_info:
-  created_at: '2026-12-06 11:34:55'
+  created_at: '2026-12-06 19:48:59'
   command: eval_sfm.py --eval regular --vit b --skip-running --seed 2 --prediction-head
-    pup --lr 1e-4 --algorithm_config erm_fixed --tasks salt:tgs_augmented salt:tgs
-    facies:aicrowd_seamai_original facies:aicrowd_seamai --stages train+evaluate
-  hostname: gr13b02n05
+    pup --lr 1e-4 --algorithm_config erm_fixed --tasks salt:tgs_augmented --stages
+    train+evaluate
+  hostname: gr13b02n03
   git:
-    commit: 3a4d78f5a44b95b6279de329e049ba10eb6894b7
+    commit: 509f653bd189a59af90807f9eb7bd1201f890df7
     dirty: true
 loop:
   max_epochs: 100
@@ -161,3 +158,14 @@ loop:
   precision: 32-true
   devices: 1
   world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 35000
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false

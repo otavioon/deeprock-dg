@@ -7,7 +7,7 @@ backbone:
     - 112
     global_pool: false
 task: salt:tgs_augmented
-data_dir: /tatu/unicamp_spfm/datasets/DeepRock
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
 logs_dir: logs/sfm-b_pup_pretrain_fullft_algo=rsc_fixed
 algorithm: rsc
 algorithm_kwargs:
@@ -48,9 +48,6 @@ run_metadata:
     seed: 2
     tasks:
     - salt:tgs_augmented
-    - salt:tgs
-    - facies:aicrowd_seamai_original
-    - facies:aicrowd_seamai
     lr: 0.0001
     algorithm_config: rsc_fixed
     stages: train+evaluate
