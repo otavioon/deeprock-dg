@@ -1,0 +1,10 @@
+pretrain,backbone,registry,domain,reference
+dinov2,vitb,meta-dinov2-vitb4reg-lvd142M,image,67.2
+dinov2,vitl,meta-dinov2-vitl4reg-lvd142M,image,72.6
+dinov3,vitb,meta-dinov3-vitb-lvd1689m,image,73.6
+dinov3,vitl,meta-dinov3-vitl-lvd1689m,image,74.5
+dinov3,vitl,spfm-dinov3-vitl-unamss-lvd_init-1node,seismic,74.7
+ncs,vitb,ncs-vitmae-vitb-2D,seismic,69.4
+sfm,vitb,sfm-vitmae-vitb-224,seismic,72.6
+sfm,vitl,sfm-vitmae-vitl-224,seismic,71.6
+
