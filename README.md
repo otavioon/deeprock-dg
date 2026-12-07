@@ -58,7 +58,7 @@ installed:
 | Cluster | Image | Datasets |
 |---|---|---|
 | Discovery | `/home/shared/singularity/amd64/deeprock/slim/MINERVA_v0_3_9-beta-SPINN_v0_0_1.sif` | `/home/shared/deeprock_datasets/` |
-| Tatu (Slurm) | `/tatu/unicamp_spfm/singularity/spfm.sif` | `/tatu/unicamp_spfm/datasets/DeepRock` |
+| Tatu (Slurm) | `/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif` (with `spfm` and MLflow access, needed by the registry models) | `/tatu/unicamp_spfm/datasets/DeepRock` |
 
 Run commands from the repository root, with the repository on `PYTHONPATH`:
 
@@ -222,9 +222,9 @@ Each run saves its config as `<run>/config.yaml`, so you can rerun it with
 `--config`. Pretrained weights loaded in Python are not part of `config.yaml`;
 they are listed in `run_info.yaml` under `extra`.
 
-### 3. Evaluation scripts (DeepLab / SFM / NCS / DINOv2)
+### 3. Evaluation scripts (DeepLab / SFM / NCS / DINOv2 / DINOv3)
 
-`eval_deeplab.py`, `eval_sfm.py`, `eval_ncs.py` and `eval_dinov2.py` run the benchmark protocol for one backbone,
+`eval_deeplab.py`, `eval_sfm.py`, `eval_ncs.py`, `eval_dinov2.py` and `eval_dinov3.py` run the benchmark protocol for one backbone,
 in one of two modes:
 
 - `--eval regular`: train on the full training set for 100 epochs.
@@ -241,17 +241,12 @@ python eval_deeplab.py --eval regular -p aspp --freeze --algorithm_config rsc_de
 # Few-shot, random subsets only
 python eval_deeplab.py --eval fewshot -p aspp --subset_type random --stages train+evaluate
 
-# SFM ViT-L, randomly initialized, PUP head
-python eval_sfm.py --vit l --random --eval regular -p pup --seed 1
-
-# NCS ViT-B (NCS-v1-2d-base), pretrained, PUP head
+# SFM / NCS / DINOv2 / DINOv3: models of the MLflow registry (models_registry.csv),
+# chosen with --model <registry name> (default: the first one of the family)
+python eval_sfm.py --model sfm-vitmae-vitl-224 --eval regular -p pup --seed 1
 python eval_ncs.py --eval regular -p pup --seed 0
-# another NCS checkpoint (Hugging Face folder or its model.safetensors)
-python eval_ncs.py -p pup --ckpt /path/to/NCS-v1-2d-other/model.safetensors
-
-# DINOv2 with 4 registers (minerva vit_base / vit_large), ViT-B by default
-python eval_dinov2.py -p pup --seed 0
-python eval_dinov2.py --vit l -p pup --seed 0
+python eval_dinov2.py --model meta-dinov2-vitl4reg-lvd142M -p pup --seed 0
+python eval_dinov3.py --model spfm-dinov3-vitl-unamss-lvd_init-1node -p pup --seed 0
 
 python eval_sfm.py --help
 ```
@@ -259,8 +254,8 @@ python eval_sfm.py --help
 | Option | Meaning |
 |---|---|
 | `--eval regular\|fewshot` | Evaluation protocol (default `regular`) |
-| `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM/NCS/DINOv2: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
-| `-r, --random` / `-f, --freeze` | Random-initialized backbone / frozen backbone |
+| `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM/NCS/DINOv2/DINOv3: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
+| `-r, --random` / `-f, --freeze` | Random-initialized backbone (DeepLab only) / frozen backbone |
 | `-s, --seed` | Seed, also the run id (`execution_id`) |
 | `-a, --algorithm_config` | Name from `algorithm_configs.yaml` (default `erm_default`) |
 | `--lr` | Learning rate (default `1e-4`) |
@@ -271,12 +266,21 @@ python eval_sfm.py --help
 | `--[no-]lr-plateau` | ReduceLROnPlateau on `val_loss` (factor 0.5, patience 5 validations). Overrides the algorithm config's `reduce_lr_on_plateau` (default: on) |
 | `--progress-bar-refresh-rate N` | Show the progress bar every `N` steps (`0` = off). Default: 20 for regular, 50 for fewshot |
 | `--subset_type` | (fewshot) `random`, `binary_tree` |
-| `--vit b\|l` | (SFM, DINOv2) ViT size. NCS: `b` only |
-| `--ckpt PATH` | (NCS) checkpoint folder or `model.safetensors` (default: `/tatu/unicamp_spfm/pretrain_weights/maevit/ncs/NCS-v1-2d-base/model.safetensors`). Patch size and input channels come from its `config.json` |
-| `--ckpt PATH` | (DINOv2) `.pth` weights (default: `ckpt_path` of the model config, `/tatu/unicamp_spfm/pretrain_weights/dinov2/dinov2_vit{b,l}14_reg4_pretrain.pth`) |
+| `-m, --model NAME` | (SFM, NCS, DINOv2, DINOv3) MLflow registry name: a row of `models_registry.csv` whose `pretrain` is the script's family (default: the first one). Also the `<model>` part of the log folder |
+
+**Registry models.** `models_registry.csv` lists the models (`pretrain,backbone,registry,domain,reference`);
+the eval scripts load them with `spfm.mlflow.load_model(<registry>)`
+(`deeprock/backbones/registry.py`, `RegistryBackbone` + `registry_adapter`; shared spec in `eval_registry.py`).
+Patch size (`model_resolution`) and input channels are read from the loaded model. All are pretrained at
+224 × 224: other input sizes use interpolated positional embeddings (RoPE for DINOv3). To add a model, add a row
+(`pretrain` = `sfm`, `ncs`, `dinov2` or `dinov3`); the submit scripts pick it up.
+`test_registry_models.sh` (Slurm, or `bash` on a GPU node) trains every model for 3 epochs × 10 train/val
+batches on `facies:f3`, `facies:aicrowd_seamai` and `salt:tgs` and summarizes the crashes
+(`logs_test_registry/summary.txt`).
 
 Logs go to `logs/` (regular), `logs_fewshot/` (DeepLab fewshot) or
-`logs_fewshot_sfm/` (SFM fewshot) `logs_fewshot_ncs/` (NCS fewshot) or `logs_fewshot_dinov2/` (DINOv2 fewshot), under a folder named after the experiment:
+`logs_fewshot_<sfm|ncs|dinov2|dinov3>/` (registry models fewshot), under a folder named after the experiment
+(`<prefix>` = `deeplab` or the registry name, e.g. `sfm-vitmae-vitb-224`):
 
 ```text
 logs/deeplab_aspp_pretrain_fullft_lr=0.001_algo=rsc_default/facies/aicrowd_seamai/0/
@@ -292,15 +296,21 @@ Every folder name includes the algorithm config (`_algo=erm_default`,
 ```bash
 # One job
 sbatch ./eval_deeplab_toptop.sh --seed 0 --exp 0 --eval regular --head aspp --lr 1e-3 --algorithm_config rsc_default
-sbatch ./eval_sfm_toptop.sh --vit b --seed 0 --exp 0 --eval fewshot --head pup
+sbatch ./eval_sfm_toptop.sh --model sfm-vitmae-vitb-224 --seed 0 --exp 0 --eval fewshot --head pup
 sbatch ./eval_ncs_toptop.sh --seed 0 --exp 0 --eval regular --head pup
-sbatch ./eval_dinov2_toptop.sh --vit l --seed 0 --exp 0 --eval regular --head pup
+sbatch ./eval_dinov2_toptop.sh --model meta-dinov2-vitl4reg-lvd142M --seed 0 --exp 0 --eval regular --head pup
+sbatch ./eval_dinov3_toptop.sh --model meta-dinov3-vitb-lvd1689m --seed 0 --exp 0 --eval regular --head pup
 
-# Many jobs (edit the lists at the top of each file)
+# Many jobs (edit the lists at the top of each file); the registry ones submit
+# every model of their family in models_registry.csv (MODELS)
 ./submit_all_deeplab.sh
 ./submit_all_sfm.sh
 ./submit_all_ncs.sh
 ./submit_all_dinov2.sh
+./submit_all_dinov3.sh
+
+# Smoke test of all registry models (3 epochs x 10 batches; crash summary)
+sbatch ./test_registry_models.sh
 ```
 
 `--exp` selects the backbone setup: `0` pretrained + fine-tune, `1` pretrained +
@@ -333,6 +343,7 @@ Each run (task, seed) gets its own folder:
 │                          #   (test set loss/metrics evaluated at every validation)
 ├── device_stats/metrics.csv   # GPU memory (allocated/reserved/peak MB), GPU utilization,
 │                              #   temperature, power (if NVML), every N steps (train + val)
+│                              #   or at the next batch after 30 s without a row; with timestamp
 └── evaluate/
     ├── best_val/metrics.csv       # test metrics of each checkpoint
     ├── best_train/metrics.csv
@@ -629,7 +640,7 @@ df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", a
 | `test_during_validation` | task default | Also evaluate the test set at every validation during training (`test_loss`, `test_<metric>` in `train/metrics.csv`; monitoring only). For a checkpoint's epoch, they equal `test_loss` / `epoch_test_<metric>` in `evaluate/<ckpt>/metrics.csv`. Default: on for facies and salt (salt: only `test_tgs-iou`, at prediction threshold 0.5), off otherwise |
 | `batch_size_finder`, `batch_size_finder_kwargs` | `False` | Before training, search the largest training batch size that fits in memory (Lightning's BatchSizeFinder, starting from the task's batch size, capped by the training-set size and `max_batch_size`). Printed on screen and saved in `run_info.yaml`. Options: `mode` (`power`/`binsearch`), `steps_per_trial`, `max_trials`, `init_val`, `max_batch_size` |
 | `reduce_lr_on_plateau`, `reduce_lr_on_plateau_kwargs` | `False` | Multiply the learning rates by `factor` (0.5) when `val_loss` has not improved for `patience` (5) validations. Learning rates are logged as `lr/backbone`, `lr/head`; reductions go to `run_info.yaml`. Options: `monitor`, `factor`, `patience`, `threshold`, `cooldown`, `min_lr` |
-| `device_stats_every_n_steps` | `50` | Log GPU/CPU stats every N training steps and validation batches to `device_stats/metrics.csv` (`None` = off) |
+| `device_stats_every_n_steps` | `50` | Log GPU/CPU stats every N training steps and validation batches to `device_stats/metrics.csv` (`None` = off). A batch is also logged when no row was written in the last 30 s. Each row has a `timestamp` (local time, ISO 8601) and `elapsed_s` |
 
 ---
 
@@ -769,11 +780,14 @@ deeprock/                    # the benchmark package (see API.md)
 ├── backbones/sfm.py         # SFM ViT backbone + adapter
 ├── backbones/ncs_backbone.py # NCS ViT backbone + adapter (wraps backbones/ncs)
 ├── backbones/dinov2.py      # DINOv2 configs (DINOV2_CONFIGS), instantiate_dinov2, DinoV2Backbone
+├── backbones/registry.py    # MLflow registry models (spfm.mlflow.load_model): RegistryBackbone, registry_adapter
 ├── metadata.py, outputs.py  # config/run_info files, stdout/stderr copies
 └── utils/                   # readers, setup_bsds.py, ...
 eval_common.py               # shared runner for the eval_<backbone>.py scripts
-eval_deeplab.py, eval_sfm.py, eval_ncs.py, eval_dinov2.py # benchmark protocol per backbone (--eval regular|fewshot)
-eval_toptop.sh, eval_{deeplab,sfm,ncs,dinov2}_toptop.sh, submit_all_{deeplab,sfm,ncs,dinov2}.sh   # Slurm
+eval_deeplab.py, eval_{sfm,ncs,dinov2,dinov3}.py # benchmark protocol per backbone (--eval regular|fewshot)
+eval_registry.py, models_registry.csv  # shared spec / list of the MLflow registry models
+eval_toptop.sh, eval_{deeplab,sfm,ncs,dinov2,dinov3}_toptop.sh, submit_all_{deeplab,sfm,ncs,dinov2,dinov3}.sh   # Slurm
+test_registry_models.py, test_registry_models.sh  # smoke test of the registry models
 algorithm_configs.yaml       # named algorithm configs
 sizes.yaml                   # few-shot subset sizes per task
 check_status.py, check_status*.sh             # experiment status tables

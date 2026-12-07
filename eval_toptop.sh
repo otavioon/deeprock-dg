@@ -10,8 +10,9 @@
 #SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/eval_%j.err
 
 # Generic Slurm job for eval_<backbone>.py. Usually submitted through
-# eval_deeplab_toptop.sh / eval_sfm_toptop.sh / eval_ncs_toptop.sh / eval_dinov2_toptop.sh (which set --backbone and their
-# own #SBATCH headers). Must run from the repository root.
+# eval_deeplab_toptop.sh / eval_sfm_toptop.sh / eval_ncs_toptop.sh / eval_dinov2_toptop.sh / eval_dinov3_toptop.sh
+# (which set --backbone and their own #SBATCH headers). Must run from the repository root.
+# sfm/ncs/dinov2/dinov3 models are loaded from the MLflow registry (--model <registry name>, see models_registry.csv).
 
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}" || exit 1
 
@@ -21,14 +22,13 @@ EXP=""
 EVAL="regular"
 HEAD=""
 LR="1e-4"
-VIT="b"
+MODEL=""            # sfm/ncs/dinov2/dinov3: registry name (default: first model of the family in models_registry.csv)
 ALGORITHM_CONFIG="erm_default"
 STAGES="train+evaluate"
 BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | on | off
 PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
 SKIP_RUNNING="off"  # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
-CKPT=""             # ncs/dinov2 only: weights to load (default: the model's pretrained checkpoint)
 
 # Tasks to run, for every backbone (empty = script default: task_images in eval_<backbone>.py).
 # Overridden by --tasks.
@@ -39,28 +39,27 @@ CKPT=""             # ncs/dinov2 only: weights to load (default: the model's pre
 TASKS=("binary_channel_identification:cigChannel_augmented" "salt:tgs_augmented" "salt:tgs" "facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
 
 
-SIF=/tatu/unicamp_spfm/singularity/spfm.sif
+SIF=/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
 
 usage() {
     cat <<USAGE
-Usage: $0 --backbone deeplab|sfm|ncs|dinov2 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--vit b|l] [--algorithm_config <name>] [--stages <stages>]
+Usage: $0 --backbone deeplab|sfm|ncs|dinov2|dinov3 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--model <registry>] [--algorithm_config <name>] [--stages <stages>]
 
 Options:
-  --backbone deeplab|sfm|ncs|dinov2  Backbone / script (eval_<backbone>.py) (required)
+  --backbone deeplab|sfm|ncs|dinov2|dinov3  Backbone / script (eval_<backbone>.py) (required)
   --seed INT                Non-negative integer (required)
   --exp  0|1|2|3            Experiment number (required)
                     0: Pretrained   + FT
                     1: Pretrained   + Freeze
-                    2: Random       + FT
-                    3: Random       + Freeze
+                    2: Random       + FT       (deeplab only)
+                    3: Random       + Freeze   (deeplab only)
   --eval regular|fewshot    Evaluation type (default: regular)
   --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
-                            sfm/ncs/dinov2: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
+                            sfm/ncs/dinov2/dinov3: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
   --lr   FLOAT              Learning rate (default: 1e-4)
-  --vit  b|l                (sfm/ncs/dinov2) ViT size (default: b; ncs: b only)
-  --ckpt PATH               (ncs/dinov2) weights to load. ncs: checkpoint folder or model.safetensors
-                            (default: NCS-v1-2d-base); dinov2: .pth (default: dinov2_vit{b,l}14_reg4_pretrain.pth)
+  --model NAME              (sfm/ncs/dinov2/dinov3) MLflow registry name, a row of models_registry.csv with
+                            pretrain=<backbone> (default: the first one). Also the <model> part of the log folder
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
@@ -81,8 +80,7 @@ while [[ $# -gt 0 ]]; do
         --eval) EVAL="$2"; shift 2 ;;
         --head) HEAD="$2"; shift 2 ;;
         --lr) LR="$2"; shift 2 ;;
-        --vit) VIT="$2"; shift 2 ;;
-        --ckpt) CKPT="$2"; shift 2 ;;
+        --model) MODEL="$2"; shift 2 ;;
         --algorithm_config|--algorithm-config) ALGORITHM_CONFIG="$2"; shift 2 ;;
         --stages) STAGES="$2"; shift 2 ;;
         --batch-size-finder) BSF="$2"; shift 2 ;;
@@ -135,43 +133,24 @@ case "$BACKBONE" in
         VALID_HEADS="aspp linear mlp mlp-regression linear-regression"
         NAME="dlv3"
         ;;
-    sfm)
-        SCRIPT="eval_sfm.py"
+    sfm|ncs|dinov2|dinov3)
+        SCRIPT="eval_${BACKBONE}.py"
         HEAD="${HEAD:-linear-regression}"
         VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        case "$VIT" in
-            b|l) ;;
-            *) echo "Error: --vit must be 'b' or 'l'"; exit 1 ;;
-        esac
-        EXTRA_ARGS="--vit $VIT"
-        NAME="sfm-$VIT"
-        ;;
-    ncs)
-        SCRIPT="eval_ncs.py"
-        HEAD="${HEAD:-linear-regression}"
-        VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        case "$VIT" in
-            b) ;;
-            *) echo "Error: --vit for ncs must be 'b' (NCS-v1-2d-base)"; exit 1 ;;
-        esac
-        EXTRA_ARGS="--vit $VIT"
-        [[ -n "$CKPT" ]] && EXTRA_ARGS="$EXTRA_ARGS --ckpt $CKPT"
-        NAME="ncs-$VIT"
-        ;;
-    dinov2)
-        SCRIPT="eval_dinov2.py"
-        HEAD="${HEAD:-linear-regression}"
-        VALID_HEADS="pup linear mlp mlp-regression linear-regression"
-        case "$VIT" in
-            b|l) ;;
-            *) echo "Error: --vit for dinov2 must be 'b' or 'l'"; exit 1 ;;
-        esac
-        EXTRA_ARGS="--vit $VIT"
-        [[ -n "$CKPT" ]] && EXTRA_ARGS="$EXTRA_ARGS --ckpt $CKPT"
-        NAME="dinov2-$VIT"
+        # registry names of this family (models_registry.csv: pretrain,backbone,registry,...)
+        MODELS=$(awk -F, -v p="$BACKBONE" 'NR > 1 && $1 == p {print $3}' models_registry.csv)
+        if [[ -z "$MODELS" ]]; then
+            echo "Error: no $BACKBONE model in models_registry.csv"; exit 1
+        fi
+        MODEL="${MODEL:-$(head -n 1 <<< "$MODELS")}"
+        if ! grep -qxF -- "$MODEL" <<< "$MODELS"; then
+            echo "Error: --model for $BACKBONE must be one of: $(echo $MODELS)"; exit 1
+        fi
+        EXTRA_ARGS="--model $MODEL"
+        NAME="$MODEL"
         ;;
     *)
-        echo "Error: --backbone must be 'deeplab', 'sfm', 'ncs' or 'dinov2'"
+        echo "Error: --backbone must be 'deeplab', 'sfm', 'ncs', 'dinov2' or 'dinov3'"
         exit 1
         ;;
 esac

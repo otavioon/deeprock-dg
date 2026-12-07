@@ -9,7 +9,9 @@
 #SBATCH --output=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/sfm_%j.out
 #SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/sfm_%j.err
 
-# SFM ViT job: same options as eval_toptop.sh (without --backbone), e.g.
-#   sbatch ./eval_sfm_toptop.sh --vit b --seed 0 --exp 0 --eval regular --head pup --algorithm_config rsc_default
+# SFM job (MLflow registry model, see models_registry.csv): same options as eval_toptop.sh
+# (without --backbone), e.g.
+#   sbatch ./eval_sfm_toptop.sh --model sfm-vitmae-vitb-224 --seed 0 --exp 0 --eval regular --head pup --algorithm_config erm_default
+#   sbatch ./eval_sfm_toptop.sh --seed 0 --exp 1 --head linear      # --model defaults to sfm-vitmae-vitb-224
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}" || exit 1
 exec bash ./eval_toptop.sh --backbone sfm "$@"

@@ -1,18 +1,18 @@
 #!/bin/bash
-# Submit SFM jobs (see eval_sfm_toptop.sh / eval_toptop.sh). Run from the repository root.
+# Submit SFM jobs, one set per MLflow registry model of models_registry.csv with
+# pretrain=sfm (see eval_sfm_toptop.sh / eval_toptop.sh). Run from the repository root.
 
-# VITS="b l"
 # LRS="1e-4 1e-3"
 # ETYPES="regular fewshot"
-# EXPS="0 1 2"
+# EXPS="0 1"
 # HEADS="pup linear mlp-regression linear-regression"
 # SEEDS="0 1 2"
-VITS="b l"
+# Registry names (default: every sfm model of models_registry.csv), e.g. MODELS="name1 name2"
+MODELS=$(awk -F, 'NR > 1 && $1 == "sfm" {print $3}' models_registry.csv)
 LRS="1e-3 1e-4"
 ETYPES="regular"
-EXPS="0"        # Only 0=FT+Pretrain    2=FT+Random
+EXPS="0"        # 0=Pretrained+FT, 1=Pretrained+Freeze (random init is not available for registry models)
 HEADS="pup"
-# ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed"
 ALGORITHMS_CONFIGS="erm_fixed rsc_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
@@ -20,15 +20,21 @@ PLATEAU="config"    # ReduceLROnPlateau
 SKIP_RUNNING="on"   # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
 SEEDS="0 1 2"
 
+if [[ -z "$MODELS" ]]; then
+    echo "No sfm model in models_registry.csv"; exit 1
+fi
+echo "Models: $(echo $MODELS)"
+
 COUNTER=0
 for algorithm_config in $ALGORITHMS_CONFIGS; do
-    for vit in $VITS; do
+    for model in $MODELS; do
         for etype in $ETYPES; do
             for lr in $LRS; do
                 for head in $HEADS; do
                     for seed in $SEEDS; do
                         for exp in $EXPS; do
-                            sbatch ./eval_sfm_toptop.sh --vit $vit --seed $seed --exp $exp --eval $etype --head $head --lr $lr --algorithm_config $algorithm_config --batch-size-finder $BSF --lr-plateau $PLATEAU --skip-running $SKIP_RUNNING
+                            sbatch ./eval_sfm_toptop.sh --model "$model" --seed $seed --exp $exp --eval $etype --head $head --lr $lr \
+                                --algorithm_config $algorithm_config --batch-size-finder $BSF --lr-plateau $PLATEAU --skip-running $SKIP_RUNNING
                             COUNTER=$((COUNTER + 1))
                         done
                     done

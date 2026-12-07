@@ -277,7 +277,9 @@ def experiments(spec: EvalSpec, args: argparse.Namespace):
                 yield task, logs_dir, kwargs, meta
 
 
-def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
+def run(spec: EvalSpec, script: str, argv: Optional[List[str]] = None) -> List[Dict[str, str]]:
+    """Run the experiments of `argv` (default: sys.argv). Returns the failed
+    ones: [{"task", "logs_dir", "error"}] (error = last line of the exception)."""
     args = parse_args(spec, argv)
     algorithm_config = VALID_ALGORITHM_CONFIGS[args.algorithm_config]
     algorithm = algorithm_config["algorithm"]
@@ -361,8 +363,8 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
             )
             print("-" * 80)
             print()
-        except Exception:
-            failed.append(f"{task} -> {logs_dir}")
+        except Exception as exc:
+            failed.append({"task": task, "logs_dir": logs_dir, "error": f"{type(exc).__name__}: {exc}".strip()})
             print(f"Error executing experiment to log_dir: {logs_dir} (task={task})")
             traceback.print_exc()
             print("-" * 80)
@@ -371,6 +373,12 @@ def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
     if failed:
         print(f"{len(failed)} experiment(s) failed:")
         for f in failed:
-            print(f"\t{f}")
+            print(f"\t{f['task']} -> {f['logs_dir']}: {f['error'].splitlines()[-1] if f['error'] else ''}")
+    else:
+        print("All jobs evaluated!")
+    return failed
+
+
+def main(spec: EvalSpec, script: str, argv: Optional[List[str]] = None):
+    if run(spec, script, argv):
         sys.exit(1)
-    print("All jobs evaluated!")

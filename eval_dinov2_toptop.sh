@@ -9,8 +9,9 @@
 #SBATCH --output=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/dinov2_%j.out
 #SBATCH --error=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/slurm_logs/dinov2_%j.err
 
-# DINOv2 ViT-B/14 or ViT-L/14 (4 registers) job: same options as eval_toptop.sh (without --backbone), e.g.
-#   sbatch ./eval_dinov2_toptop.sh --vit b --seed 0 --exp 0 --eval regular --head pup --algorithm_config erm_default
-#   sbatch ./eval_dinov2_toptop.sh --vit l --seed 0 --exp 1 --head linear
+# DINOv2 job (MLflow registry model, see models_registry.csv): same options as eval_toptop.sh
+# (without --backbone), e.g.
+#   sbatch ./eval_dinov2_toptop.sh --model meta-dinov2-vitb4reg-lvd142M --seed 0 --exp 0 --eval regular --head pup --algorithm_config erm_default
+#   sbatch ./eval_dinov2_toptop.sh --seed 0 --exp 1 --head linear      # --model defaults to meta-dinov2-vitb4reg-lvd142M
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}" || exit 1
 exec bash ./eval_toptop.sh --backbone dinov2 "$@"
