@@ -1,6 +1,7 @@
 """Training callbacks."""
 
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -21,10 +22,12 @@ class DeviceStatsCSVMonitor(Callback):
     `<save_dir>/<name>/<version>/metrics.csv` (by default
     `<run>/device_stats/metrics.csv`) instead, every `every_n_steps` training
     steps (and on the first batch of each epoch) and every `every_n_steps`
-    validation batches of each validation run, on the main process only.
+    validation batches of each validation run, on the main process only. When
+    no row was written in the last `max_interval_s` seconds, the next batch
+    (train or val) is logged too, so slow runs still get regular samples.
 
     Columns: `stage` (train/val), `epoch`, `global_step`, `batch_idx`,
-    `elapsed_s`, and:
+    `timestamp` (local wall-clock time, ISO 8601), `elapsed_s`, and:
 
     - CUDA: `allocated_mb`, `max_allocated_mb`, `reserved_mb`,
       `max_reserved_mb`, `total_mb` and, when NVML (pynvml) is available,
@@ -42,20 +45,25 @@ class DeviceStatsCSVMonitor(Callback):
         name: str,
         version: str = "device_stats",
         every_n_steps: int = 50,
+        max_interval_s: Optional[float] = 30.0,
         cpu_stats: Optional[bool] = None,
         all_stats: bool = False,
     ):
         if every_n_steps < 1:
             raise ValueError("every_n_steps must be >= 1")
+        if max_interval_s is not None and max_interval_s <= 0:
+            raise ValueError("max_interval_s must be > 0 (or None to disable)")
         self.save_dir = save_dir
         self.name = name
         self.version = version
         self.every_n_steps = every_n_steps
+        self.max_interval_s = max_interval_s
         self.cpu_stats = cpu_stats
         self.all_stats = all_stats
         self._logger: Optional[CSVLogger] = None
         self._row = 0
         self._start = time.time()
+        self._last_log = self._start
 
     # ------------------------------------------------------------------ #
     def setup(self, trainer: "L.Trainer", pl_module: "L.LightningModule", stage: str) -> None:
@@ -64,6 +72,7 @@ class DeviceStatsCSVMonitor(Callback):
                 save_dir=self.save_dir, name=self.name, version=self.version
             )
             self._start = time.time()
+            self._last_log = self._start
 
     def _stats(self, trainer: "L.Trainer") -> Dict[str, float]:
         device = trainer.strategy.root_device
@@ -111,27 +120,34 @@ class DeviceStatsCSVMonitor(Callback):
     def _log(self, trainer: "L.Trainer", stage: str, batch_idx: int) -> None:
         if self._logger is None:
             return
+        now = time.time()
         row = {
             "stage": stage,
             "epoch": trainer.current_epoch,
             "global_step": trainer.global_step,
             "batch_idx": batch_idx,
-            "elapsed_s": round(time.time() - self._start, 3),
+            "timestamp": datetime.fromtimestamp(now).isoformat(timespec="milliseconds"),
+            "elapsed_s": round(now - self._start, 3),
             **self._stats(trainer),
         }
         self._logger.log_metrics(row, step=self._row)
         self._row += 1
+        self._last_log = now
+
+    def _interval_elapsed(self) -> bool:
+        """True when no row was written in the last `max_interval_s` seconds."""
+        return self.max_interval_s is not None and time.time() - self._last_log >= self.max_interval_s
 
     # ------------------------------------------------------------------ #
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx) -> None:
         # global_step was already incremented for this batch
-        if trainer.global_step % self.every_n_steps == 0 or batch_idx == 0:
+        if trainer.global_step % self.every_n_steps == 0 or batch_idx == 0 or self._interval_elapsed():
             self._log(trainer, "train", batch_idx)
 
     def on_validation_batch_end(self, trainer, pl_module, outputs, batch, batch_idx, dataloader_idx=0) -> None:
         if trainer.sanity_checking:
             return
-        if batch_idx % self.every_n_steps == 0:
+        if batch_idx % self.every_n_steps == 0 or self._interval_elapsed():
             self._log(trainer, "val", batch_idx)
 
     def on_train_epoch_end(self, trainer, pl_module) -> None:

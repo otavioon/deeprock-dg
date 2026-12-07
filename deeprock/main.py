@@ -263,8 +263,9 @@ def benchmark(
         rates are logged as lr/backbone and lr/head; reductions go to run_info.yaml.
     device_stats_every_n_steps : int, optional
         Log device (GPU memory/utilization, CPU) stats every N training steps
-        and validation batches to `<logs_dir>/<task>/<execution_id>/device_stats/metrics.csv`
-        (see `deeprock.callbacks.DeviceStatsCSVMonitor`). None disables it.
+        and validation batches (and at the first batch after 30 s without a row)
+        to `<logs_dir>/<task>/<execution_id>/device_stats/metrics.csv`, with a
+        timestamp (see `deeprock.callbacks.DeviceStatsCSVMonitor`). None disables it.
     run_metadata : dict, optional
         Extra (serializable) information about the run (e.g. backbone weights,
         script arguments). Saved, together with values resolved at runtime
