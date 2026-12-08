@@ -6,10 +6,10 @@ One script per backbone, with `--eval regular|fewshot`:
   Logs: <logs_root["regular"]>/<model_name>/<task>/<seed>/...
 - fewshot: for each subset type and subset size in sizes.yaml, train for
   max_steps = (train_samples // batch_size) * 100 // 10 steps.
-  Logs: <logs_root["fewshot"]>/<model_name>_subset=<type>__<size>/<task>/<seed>/...
+  Logs: <logs_root["fewshot"]>/<model_name>__subset=<type>__<size>/<task>/<seed>/...
 
-<model_name> = <prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>]_algo=<config>
-(`_lr` only when lr != 1e-4; `_algo=<config>` always, e.g. `_algo=erm_fixed`).
+<model_name> = <prefix>__<head>__<pretrain|random>__<fullft|freeze>__lr=<lr>__algo=<config>
+(parts separated by "__", e.g. deeplab__aspp__pretrain__fullft__lr=0.001__algo=erm_fixed).
 """
 
 import argparse
@@ -222,14 +222,16 @@ def parse_args(spec: EvalSpec, argv: Optional[List[str]] = None) -> argparse.Nam
 
 
 def model_name(spec: EvalSpec, args: argparse.Namespace) -> str:
-    lr_str = "" if args.lr == DEFAULT_LR else f"_lr={args.lr}"
-    # The algorithm config always names the folder (its options decide the run)
-    algo_str = f"_algo={args.algorithm_config}"
-    return (
-        f"{spec.prefix(args)}_{args.prediction_head}_"
-        f"{'random' if args.random else 'pretrain'}_{'freeze' if args.freeze else 'fullft'}"
-        f"{lr_str}{algo_str}"
-    )
+    # "__" separates the parts (names may contain "_"); the learning rate and
+    # the algorithm config (whose options decide the run) are always included
+    return "__".join([
+        spec.prefix(args),
+        args.prediction_head,
+        "random" if args.random else "pretrain",
+        "freeze" if args.freeze else "fullft",
+        f"lr={args.lr}",
+        f"algo={args.algorithm_config}",
+    ])
 
 
 def experiments(spec: EvalSpec, args: argparse.Namespace):
@@ -257,7 +259,7 @@ def experiments(spec: EvalSpec, args: argparse.Namespace):
             for size_dict in record["data_sizes"]:
                 subset_name = size_dict["name"]
                 num_samples = size_dict["num_samples"]
-                logs_dir = os.path.join(logs_root, f"{name}_subset={subset_type}__{subset_name}")
+                logs_dir = os.path.join(logs_root, f"{name}__subset={subset_type}__{subset_name}")
                 kwargs = {
                     "max_steps": max_steps,
                     "subset_type": subset_type,

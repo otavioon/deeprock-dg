@@ -1721,18 +1721,27 @@ function fetchMissingBoardData() {
   boardFetchTimer = setTimeout(refreshAll, 350);
 }
 
-// <model>_<head>_<pretrain>_<scenario>[_<key>=<value>...]/<task>/<dataset...>/<run_no>
-// (path relative to its log root). key=value parts start at "_<key>=", so
-// values may contain "_" (algo=erm_fixed, subset=random__perc=10).
+// Current format (5+ parts separated by "__"):
+//   <model>__<head>__<pretrain>__<scenario>__lr=<lr>__algo=<config>[__subset=<type>__<key>=<n>]/<task>/<dataset...>/<run_no>
+// Older format, "_" separators: <model>_<head>_<pretrain>_<scenario>[_<key>=<value>...]/...
+// (key=value parts start at "_<key>=", so values may contain "_").
+// Path relative to its log root.
 function parseRunName(run, id) {
   const name = run?.name ?? id;
   const segs = name.split("/");
   const exp = segs[0], rest = segs.slice(1);
-  const argAt = exp.search(/_[A-Za-z][A-Za-z0-9-]*=/);
-  const prefix = argAt >= 0 ? exp.slice(0, argAt) : exp;
-  const kv = (argAt >= 0 ? exp.slice(argAt + 1).split(/_(?=[A-Za-z][A-Za-z0-9-]*=)/) : [])
-    .map(a => { const i = a.indexOf("="); return [a.slice(0, i), a.slice(i + 1).replace(/_+$/, "")]; });
-  const p = prefix.split("_");
+  let p, kv;
+  const parts = exp.split("__");
+  if (parts.length >= 5) {   // model, head, pretrain, scenario, lr=, algo=, ...
+    p = parts.filter(x => !x.includes("="));
+    kv = parts.filter(x => x.includes("=")).map(a => { const i = a.indexOf("="); return [a.slice(0, i), a.slice(i + 1)]; });
+  } else {
+    const argAt = exp.search(/_[A-Za-z][A-Za-z0-9-]*=/);
+    const prefix = argAt >= 0 ? exp.slice(0, argAt) : exp;
+    kv = (argAt >= 0 ? exp.slice(argAt + 1).split(/_(?=[A-Za-z][A-Za-z0-9-]*=)/) : [])
+      .map(a => { const i = a.indexOf("="); return [a.slice(0, i), a.slice(i + 1).replace(/_+$/, "")]; });
+    p = prefix.split("_");
+  }
   return {
     root: run?.root ?? "", experiment: exp,
     model: p[0] ?? "", head: p[1] ?? "", pretrain: p[2] ?? "", scenario: p.slice(3).join("_"),

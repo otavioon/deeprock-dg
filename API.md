@@ -605,7 +605,8 @@ To evaluate a new backbone, copy `eval_sfm.py`, change `build_backbone`,
 `prefix` and `benchmark_kwargs`, and add a case to `eval_toptop.sh` for Slurm.
 
 Experiment folder name:
-`<prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>]_algo=<config>[_subset=<type>__<size>]`.
+`<prefix>__<head>__<pretrain|random>__<fullft|freeze>__lr=<lr>__algo=<config>[__subset=<type>__<size>]`
+(e.g. `deeplab__aspp__pretrain__fullft__lr=0.001__algo=erm_fixed`).
 
 ---
 

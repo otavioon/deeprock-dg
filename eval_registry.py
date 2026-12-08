@@ -6,7 +6,7 @@ models_registry.csv of the script's model family (column ``pretrain``) and is
 loaded with ``spfm.mlflow.load_model`` (see deeprock/backbones/registry.py).
 The registry name is the ``<model>`` part of the log folder:
 
-    logs/<registry>_<head>_pretrain_<fullft|freeze>[_lr=<lr>]_algo=<config>/<task>/<seed>/
+    logs/<registry>__<head>__pretrain__<fullft|freeze>__lr=<lr>__algo=<config>/<task>/<seed>/
 
 Patch size (model_resolution) and input channels are read from the loaded
 model. All registry models are pretrained at 224 x 224; inputs of other sizes

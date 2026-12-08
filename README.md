@@ -283,13 +283,16 @@ Logs go to `logs/` (regular), `logs_fewshot/` (DeepLab fewshot) or
 (`<prefix>` = `deeplab` or the registry name, e.g. `sfm-vitmae-vitb-224`):
 
 ```text
-logs/deeplab_aspp_pretrain_fullft_lr=0.001_algo=rsc_default/facies/aicrowd_seamai/0/
-     └ prefix ┘└head┘└weights┘└ train ┘└ if lr ≠ 1e-4 ┘└ algorithm config ┘└task┘ └seed┘
-logs_fewshot/deeplab_linear_pretrain_fullft_algo=erm_default_subset=random__perc=10/...
+logs/deeplab__aspp__pretrain__fullft__lr=0.001__algo=rsc_fixed/facies/aicrowd_seamai/0/
+     └prefix┘  └head┘ └weights┘ └train┘ └ lr  ┘  └algorithm config┘ └task┘ └dataset┘ └seed┘
+logs_fewshot/deeplab__linear__pretrain__fullft__lr=0.0001__algo=erm_fixed__subset=random__perc=10/...
 ```
 
-Every folder name includes the algorithm config (`_algo=erm_default`,
-`_algo=rsc_default`, ...), which fixes the algorithm and the training options.
+The parts are separated by `__` (registry names may contain `_`). Every folder
+name includes the learning rate and the algorithm config (`algo=erm_fixed`,
+`algo=rsc_fixed`, ...), which fixes the algorithm and the training options.
+Runs from before this format (`deeplab_aspp_pretrain_fullft[_lr=...]_algo=...`,
+`_lr` only when lr ≠ 1e-4) are still parsed by the monitor and `analysis/utils.py`.
 
 ### 4. Slurm
 
@@ -405,7 +408,7 @@ and `reduce_lr_on_plateau_kwargs` (e.g. `patience: 10`, `factor: 0.3`).
 Unknown keys are rejected. The command-line flags `--[no-]batch-size-finder` /
 `--[no-]lr-plateau` (or `--batch-size-finder on|off` in the Slurm scripts)
 override a config. The folder name only carries the config name
-(`_algo=<name>`), so use a new config name for each
+(`__algo=<name>`), so use a new config name for each
 combination of options.
 
 To try a new setting, add an entry (e.g. `rsc_warmup10`) and pass

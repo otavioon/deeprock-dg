@@ -438,19 +438,29 @@ NAME_FIELDS = ["model", "head", "pretrain", "scenario", "algo", "args", "task", 
 
 
 def parse_run_name(name: str) -> Dict[str, str]:
-    """<model>_<head>_<pretrain>_<scenario>[_<key>=<value>...]/<task>/<dataset...>/<run_no>
-    (path relative to its log folder). key=value parts start at "_<key>=",
-    so values may contain "_" (algo=erm_fixed, subset=random__perc=10);
-    `args` holds every key=value except algo ("lr=0.001 subset=random")."""
+    """Run path (relative to its log folder) -> name fields.
+
+    Current format (5+ parts separated by "__"):
+    <model>__<head>__<pretrain>__<scenario>__lr=<lr>__algo=<config>[__subset=<type>__<key>=<n>]/<task>/<dataset...>/<run_no>
+    Older format, "_" separators (key=value parts start at "_<key>=", so
+    values may contain "_"): <model>_<head>_<pretrain>_<scenario>[_<key>=<value>...]/...
+    `args` holds every key=value except algo ("lr=0.001 subset=random perc=10")."""
     segs = str(name).split("/")
     exp, rest = segs[0], segs[1:]
-    m = re.search(r"_[A-Za-z][A-Za-z0-9-]*=", exp)
-    prefix, arg_str = (exp[: m.start()], exp[m.start() + 1:]) if m else (exp, "")
     kv = []
-    for part in (re.split(r"_(?=[A-Za-z][A-Za-z0-9-]*=)", arg_str) if arg_str else []):
-        k, _, v = part.partition("=")
-        kv.append((k, v.rstrip("_")))
-    p = prefix.split("_")
+    parts = exp.split("__")
+    if len(parts) >= 5:  # model, head, pretrain, scenario, lr=, algo=, ...
+        p = [x for x in parts if "=" not in x]
+        for part in (x for x in parts if "=" in x):
+            k, _, v = part.partition("=")
+            kv.append((k, v))
+    else:
+        m = re.search(r"_[A-Za-z][A-Za-z0-9-]*=", exp)
+        prefix, arg_str = (exp[: m.start()], exp[m.start() + 1:]) if m else (exp, "")
+        for part in (re.split(r"_(?=[A-Za-z][A-Za-z0-9-]*=)", arg_str) if arg_str else []):
+            k, _, v = part.partition("=")
+            kv.append((k, v.rstrip("_")))
+        p = prefix.split("_")
     return {
         "model": p[0] if p else "", "head": p[1] if len(p) > 1 else "", "pretrain": p[2] if len(p) > 2 else "",
         "scenario": "_".join(p[3:]),
