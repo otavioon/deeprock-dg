@@ -22,6 +22,7 @@ EXP=""
 EVAL="regular"
 HEAD=""
 LR="1e-4"
+VIT="b"             # sfm_original: ViT size (b|l)
 MODEL=""            # sfm/ncs/dinov2/dinov3: registry name (default: first model of the family in models_registry.csv)
 ALGORITHM_CONFIG="erm_plusplus_fixed"
 STAGES="train+evaluate"
@@ -43,24 +44,25 @@ REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
 
 usage() {
     cat <<USAGE
-Usage: $0 --backbone deeplab|conv|sfm|ncs|dinov2|dinov3 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--model <registry>] [--algorithm_config <name>] [--stages <stages>]
+Usage: $0 --backbone deeplab|conv|sfm|sfm_original|ncs|dinov2|dinov3 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--model <registry>] [--algorithm_config <name>] [--stages <stages>]
 
 Options:
-  --backbone deeplab|conv|sfm|ncs|dinov2|dinov3  Backbone / script (eval_<backbone>.py) (required)
+  --backbone deeplab|conv|sfm|sfm_original|ncs|dinov2|dinov3  Backbone / script (eval_<backbone>.py) (required)
   --seed INT                Non-negative integer (required)
   --exp  0|1|2|3            Experiment number (required)
                     0: Pretrained   + FT
                     1: Pretrained   + Freeze
-                    2: Random       + FT       (deeplab and conv only)
-                    3: Random       + Freeze   (deeplab and conv only)
+                    2: Random       + FT       (deeplab, conv and sfm_original only)
+                    3: Random       + Freeze   (deeplab, conv and sfm_original only)
   --eval regular|fewshot    Evaluation type (default: regular)
   --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
                             conv: linear|mlp|aspp (default: linear)
-                            sfm/ncs/dinov2/dinov3: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
+                            sfm/sfm_original/ncs/dinov2/dinov3: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
   --lr   FLOAT              Learning rate (default: 1e-4)
   --model NAME              (sfm/ncs/dinov2/dinov3) MLflow registry name, a row of models_registry.csv with
                             pretrain=<backbone> (default: the first one). Also the <model> part of the log folder
                             (conv) upernet-convnext-large (default), upernet-convnext-base, deeplabv3-resnet101, ...
+  --vit  b|l                (sfm_original) SFM ViT size (default: b)
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_plusplus_fixed)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
@@ -82,6 +84,7 @@ while [[ $# -gt 0 ]]; do
         --head) HEAD="$2"; shift 2 ;;
         --lr) LR="$2"; shift 2 ;;
         --model) MODEL="$2"; shift 2 ;;
+        --vit) VIT="$2"; shift 2 ;;
         --algorithm_config|--algorithm-config) ALGORITHM_CONFIG="$2"; shift 2 ;;
         --stages) STAGES="$2"; shift 2 ;;
         --batch-size-finder) BSF="$2"; shift 2 ;;
@@ -134,6 +137,18 @@ case "$BACKBONE" in
         VALID_HEADS="aspp linear mlp mlp-regression linear-regression"
         NAME="dlv3"
         ;;
+    sfm_original)
+        # SFM with the original implementation (weights loaded directly, not from the registry)
+        SCRIPT="eval_sfm_original.py"
+        HEAD="${HEAD:-linear-regression}"
+        VALID_HEADS="pup linear mlp mlp-regression linear-regression"
+        case "$VIT" in
+            b|l) ;;
+            *) echo "Error: --vit for sfm_original must be 'b' or 'l'"; exit 1 ;;
+        esac
+        EXTRA_ARGS="--vit $VIT"
+        NAME="sfm_original-$VIT"
+        ;;
     conv)
         # Pretrained CNN segmentation models (deeprock/backbones/conv_seg.py)
         SCRIPT="eval_conv.py"
@@ -164,7 +179,7 @@ case "$BACKBONE" in
         NAME="$MODEL"
         ;;
     *)
-        echo "Error: --backbone must be 'deeplab', 'conv', 'sfm', 'ncs', 'dinov2' or 'dinov3'"
+        echo "Error: --backbone must be 'deeplab', 'conv', 'sfm', 'sfm_original', 'ncs', 'dinov2' or 'dinov3'"
         exit 1
         ;;
 esac
