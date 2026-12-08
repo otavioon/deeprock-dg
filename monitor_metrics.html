@@ -130,6 +130,8 @@
   .btn.danger { border-color: transparent; background: transparent; color: #c62828; }
   .btn.danger:hover { background: rgba(198, 40, 40, 0.10); color: #c62828; }
   .btn.danger:disabled { opacity: 0.45; cursor: default; background: transparent; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn:not(.danger):not(.ghost):disabled:hover { background: var(--surface); }
   .btn.icon.done { color: var(--good-ink); background: var(--hover); }
   .msg { font-size: 12px; color: var(--ink-2); margin-top: 6px; min-height: 0; }
   .input.invalid { border-color: #dc3c3d; box-shadow: 0 0 0 3px rgba(220, 60, 61, 0.15); }
@@ -212,6 +214,7 @@
   /* ---------- leaderboard ---------- */
   .board-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); padding: 16px 18px 14px; }
   .board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .board-head-actions { display: flex; gap: 8px; flex: none; }
   .board-head h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
   .board-head .sub { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
   .board-controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 14px; }
@@ -230,6 +233,13 @@
   .board-table th:first-child, .board-table td.rank { text-align: left; }
   .board-table tr.empty td { color: var(--ink-3); }
   .board-table td.best { font-weight: 700; color: var(--good-ink); }
+  .board-table td.delta { font-variant-numeric: tabular-nums; }
+  .board-table td.delta.ref { color: var(--ink-3); font-style: italic; }
+  .board-table td.delta.better { color: var(--good-ink); }
+  .board-table td.delta.worse { color: #c62828; }
+  :root[data-theme="dark"] .board-table td.delta.worse { color: #ff7b72; }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .board-table td.delta.worse { color: #ff7b72; } }
+  .chip.delta-chip { background: var(--accent-wash); }
   .board-table tbody tr:hover td { background: var(--hover); }
   .board-table td.left { text-align: left; }
   .run-key-cell .dash, .run-key-cell .key-space { display: inline-block; width: 14px; margin-right: 7px; vertical-align: middle; }
@@ -542,8 +552,10 @@ function newBoard() {
     groupSort: {},                // group key -> { key, dir }: sort of that group (default: sort)
     groupLimit: {},               // group key -> max rows (0 = all); default: groupLimitDefault
     groupLimitDefault: 0,         // rows per group (0 = all)
+    groupTopBy: null,             // { key, dir }: column picking a limited group's rows (null = the group's sort)
     groupCollapsed: [],           // group keys shown collapsed
     valueFilters: {},             // column key -> cell texts hidden (checkbox filter)
+    deltaColumns: [],             // metrics with an improvement column: row value - first row of its group
   };
 }
 function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
@@ -2103,7 +2115,40 @@ function renderBoard() {
     },
     cls: r => `${m === crit.metric ? "crit" : ""}${bestVal(r, m) != null && r.vals[m] === bestVal(r, m) ? " best" : ""}`,
   }));
-  const columns = [{ key: "#rank", label: "#", fixed: true, width: 44 }, ...idCols, ...stateCols, ...metricColumns];
+  // improvement columns (Δ): value - value of the first row shown in the row's
+  // group (whole table when not grouped); filled after grouping. Not sortable
+  // nor filterable (they depend on the row order).
+  if (!Array.isArray(b.deltaColumns)) b.deltaColumns = [];
+  const deltaMetrics = b.deltaColumns.filter(m => metricCols.includes(m));
+  const deltaOf = new Map();   // row -> { metric: { d, ref, refRow } }
+  const deltaColumn = m => ({
+    key: `#delta:${m}`, label: `Δ ${m}`, width: 120, fixed: true, delta: m,
+    get: r => deltaOf.get(r)?.[m]?.d,
+    render: r => {
+      const x = deltaOf.get(r)?.[m];
+      if (!x) return r.loaded || r.group ? "–" : "…";
+      if (x.refRow === r) return "ref";
+      return x.d == null ? "–" : (x.d > 0 ? "+" : "") + fmtValue(x.d);
+    },
+    title: r => {
+      const x = deltaOf.get(r)?.[m];
+      if (!x) return null;
+      const ref = `the first row of its ${grouped ? "group" : "table"} (${x.refRow.label}: ${fmtValue(x.ref)})`;
+      if (x.refRow === r) return `Reference row for Δ ${m}: other rows show their ${m} minus ${fmtValue(x.ref)}`;
+      if (x.d == null) return `No ${m} value in this row or in ${ref}`;
+      const pct = x.ref ? ` (${x.d > 0 ? "+" : ""}${fmtValue((100 * x.d) / Math.abs(x.ref))}%)` : "";
+      return `${m} ${fmtValue(r.vals[m])} − ${fmtValue(x.ref)} = ${x.d > 0 ? "+" : ""}${fmtValue(x.d)}${pct}\nrelative to ${ref}`
+        + `\n${lowerIsBetter(m) ? "lower" : "higher"} ${m} is better`;
+    },
+    cls: r => {
+      const x = deltaOf.get(r)?.[m];
+      if (!x || x.refRow === r) return "delta ref";
+      if (x.d == null || x.d === 0) return "delta";
+      return (lowerIsBetter(m) ? x.d < 0 : x.d > 0) ? "delta better" : "delta worse";
+    },
+  });
+  const columns = [{ key: "#rank", label: "#", fixed: true, width: 44 }, ...idCols, ...stateCols,
+    ...metricColumns.flatMap(c => (deltaMetrics.includes(c.metric) ? [c, deltaColumn(c.metric)] : [c]))];
   const firstId = idCols[0].key;
   // evaluate mode: by the first metric column that is not a loss (best first)
   const evalSortMetric = evalMode ? (metricCols.find(m => !lowerIsBetter(m)) || metricCols[0]) : null;
@@ -2168,18 +2213,38 @@ function renderBoard() {
       return 0;
     });
   } else groups = [{ key: "", values: [], rows }];
+  const topBy = grouped && validSort(b.groupTopBy) ? b.groupTopBy : null;
+  const topByLabel = t => { const c = columns.find(x => x.key === t.key); const lab = c?.label ?? t.key;
+    return c?.text ? `${lab} ${t.dir === 1 ? "A→Z" : "Z→A"}` : `${t.dir === 1 ? "lowest" : "highest"} ${lab}`; };
   for (const g of groups) {
     g.ownSort = grouped && validSort(b.groupSort[g.key]) ? b.groupSort[g.key] : null;
     g.sort = g.ownSort || sort;
     g.sorted = sortRows(g.rows, g.sort);
     g.limit = grouped ? Math.max(0, Number(b.groupLimit[g.key] ?? b.groupLimitDefault) || 0) : 0;
-    g.shown = g.limit ? g.sorted.slice(0, g.limit) : g.sorted;
+    if (!g.limit) g.shown = g.sorted;
+    else if (topBy) {           // the best rows by the "picked by" column, shown in the group's sort order
+      const keep = new Set(sortRows(g.rows, topBy).slice(0, g.limit));
+      g.shown = g.sorted.filter(r => keep.has(r));
+    } else g.shown = g.sorted.slice(0, g.limit);
     g.collapsed = grouped && b.groupCollapsed.includes(g.key);
     if (b.highlightBest) for (const m of metricCols) {
       const vals = g.shown.map(r => r.vals[m]).filter(v => v != null && isFinite(v));
       if (vals.length < 2) continue;
       const v = lowerIsBetter(m) ? Math.min(...vals) : Math.max(...vals);
       for (const r of g.shown) { if (!bestOf.has(r)) bestOf.set(r, {}); bestOf.get(r)[m] = v; }
+    }
+  }
+  for (const g of groups) {
+    const refRow = g.shown[0];
+    if (!refRow) continue;
+    for (const m of deltaMetrics) {
+      const ref = refRow.vals[m];
+      for (const r of g.shown) {
+        const v = r.vals[m];
+        const d = v != null && isFinite(v) && ref != null && isFinite(ref) ? v - ref : null;
+        if (!deltaOf.has(r)) deltaOf.set(r, {});
+        deltaOf.get(r)[m] = { d, ref, refRow };
+      }
     }
   }
   const shownRows = groups.flatMap(g => g.shown);
@@ -2238,6 +2303,18 @@ function renderBoard() {
   addCol.append(el("option", { value: "", text: remaining.length ? "+ Add column" : (available.length ? "All metrics shown" : "No metrics loaded yet") }));
   for (const m of remaining) addCol.append(el("option", { value: m, text: m }));
   chips.append(addCol);
+  for (const m of deltaMetrics) chips.append(el("span", { class: "chip delta-chip", title: `Δ ${m}: ${m} minus the first row of the ${grouped ? "group" : "table"}` },
+    el("span", { text: `Δ ${m}` }),
+    el("button", { title: `Remove column Δ ${m}`, "aria-label": `Remove column Δ ${m}`,
+      onclick: () => { b.deltaColumns = b.deltaColumns.filter(x => x !== m); save(); renderBoard(); } }, xIcon())));
+  const deltaFree = metricCols.filter(m => !deltaMetrics.includes(m));
+  if (deltaFree.length) {
+    const addDelta = el("select", { class: "select add-metric", "aria-label": "Add an improvement column",
+      title: "Add a column with the difference between each row's value and the first row of its group (or of the table)",
+      onchange: e => { if (!e.target.value) return; b.deltaColumns = [...deltaMetrics, e.target.value]; save(); renderBoard(); } },
+      el("option", { value: "", text: "+ Improvement (Δ)" }), ...deltaFree.map(m => el("option", { value: m, text: `Δ ${m}` })));
+    chips.append(addDelta);
+  }
 
   const csvBtn = el("button", { class: "btn", type: "button", title: "Download the leaderboard as CSV (rows as shown: filters, groups and row limits)",
     onclick: () => downloadBoardCsv(columns, groups, grouped ? groupName : null) }, el("span", { text: "Download CSV" }));
@@ -2254,7 +2331,7 @@ function renderBoard() {
       const active = c.key === gs.key;
       const filtered = !c.fixed && vf[c.key]?.length;
       const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.left || c.text ? " left" : ""}`,
-        title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort${grouped ? " this group" : ""}, drag the edge to resize`,
+        title: c.delta ? `${c.label}: ${c.delta} minus the first row of the ${grouped ? "group" : "table"} (sort and filter on ${c.delta})` : c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort${grouped ? " this group" : ""}, drag the edge to resize`,
         "aria-sort": active ? (gs.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
         el("span", { class: `th-label${c.fixed ? "" : " has-filter"}`, text: c.label + (active ? (gs.dir === 1 ? " ▲" : " ▼") : "") }));
       if (!c.fixed) {
@@ -2302,7 +2379,8 @@ function renderBoard() {
       el("button", { class: "group-toggle", type: "button", "aria-expanded": String(!g.collapsed), title: g.collapsed ? "Show this group" : "Hide this group's table",
         onclick: () => { b.groupCollapsed = g.collapsed ? b.groupCollapsed.filter(k => k !== g.key) : [...b.groupCollapsed, g.key]; save(); renderBoard(); } },
         el("span", { class: "group-chevron", text: g.collapsed ? "▸" : "▾", "aria-hidden": "true" }), el("span", { class: "group-name", text: name, title: name })),
-      el("span", { class: "group-count", text: g.shown.length < g.sorted.length ? `${g.shown.length} of ${g.sorted.length} rows` : `${g.sorted.length} row${g.sorted.length === 1 ? "" : "s"}` }),
+      el("span", { class: "group-count", text: g.shown.length < g.sorted.length
+        ? `${g.shown.length} of ${g.sorted.length} rows${topBy ? ` (${topByLabel(topBy)})` : ""}` : `${g.sorted.length} row${g.sorted.length === 1 ? "" : "s"}` }),
       el("span", { class: "spacer" }),
       g.ownSort ? el("span", { class: "group-sort", text: `sorted by ${sortLabel(g.ownSort)}` }) : null,
       g.ownSort ? el("button", { class: "btn ghost sm", type: "button", text: "Reset sort", title: `Back to the default sort (${sortLabel(sort)})`,
@@ -2314,6 +2392,10 @@ function renderBoard() {
 
   // ---- group by / column filter controls
   const resetGroupState = () => { b.groupSort = {}; b.groupLimit = {}; b.groupCollapsed = []; };
+  // everything grouping-related back to the defaults (no groups)
+  const resetGrouping = () => { b.groupBy = []; resetGroupState(); b.groupLimitDefault = 0; b.groupTopBy = null; };
+  const hasGrouping = grouped || b.groupBy.length > 0 || b.groupLimitDefault > 0 || !!b.groupTopBy;
+  const hasFilters = Object.keys(vf).length > 0;
   const addGroup = el("select", { class: "select add-metric", "aria-label": "Group the table by",
     onchange: e => { if (!e.target.value) return; b.groupBy = [...groupFields, e.target.value]; resetGroupState(); save(); renderBoard(); } });
   const freeFields = fieldOptions.filter(f => !groupFields.includes(f));
@@ -2323,6 +2405,15 @@ function renderBoard() {
     onchange: e => { b.groupLimitDefault = Number(e.target.value); save(); renderBoard(); } },
     el("option", { value: "0", text: "All rows per group" }), ...LIMITS.map(n => el("option", { value: String(n), text: `Top ${n} per group` })));
   defaultLimit.value = String(LIMITS.includes(b.groupLimitDefault) ? b.groupLimitDefault : 0);
+  // which rows a limit keeps: the first ones of the group's sort, or the best by a chosen column
+  const topBySel = el("select", { class: "select", "aria-label": "Column that picks the rows kept by the row limit",
+    title: "Rows kept when a group is limited (Top N): the first of the group's sort, or the lowest/highest of a column. They are then shown in the group's sort order.",
+    onchange: e => { b.groupTopBy = e.target.value ? JSON.parse(e.target.value) : null; save(); renderBoard(); } },
+    el("option", { value: "", text: "picked by: the group's sort" }));
+  for (const c of columns.filter(c => !c.fixed)) for (const dir of (c.metric && !lowerIsBetter(c.metric) ? [-1, 1] : [1, -1]))
+    topBySel.append(el("option", { value: JSON.stringify({ key: c.key, dir }), text: `picked by: ${topByLabel({ key: c.key, dir })}` }));
+  topBySel.value = topBy ? JSON.stringify({ key: topBy.key, dir: topBy.dir }) : "";
+  const anyLimit = grouped && (b.groupLimitDefault > 0 || Object.values(b.groupLimit).some(n => n > 0));
   const anyOwnSort = groups.some(g => g.ownSort);
   const groupRow = el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Group by" }),
     el("div", { class: "chips" },
@@ -2331,8 +2422,12 @@ function renderBoard() {
           onclick: () => { b.groupBy = groupFields.filter(x => x !== f); resetGroupState(); save(); renderBoard(); } }, xIcon()))),
       freeFields.length ? addGroup : null,
       grouped ? defaultLimit : null,
+      anyLimit ? topBySel : null,
       grouped && groups.length > 1 ? el("button", { class: "btn ghost", type: "button", text: b.groupCollapsed.length ? "Expand all" : "Collapse all",
         onclick: () => { b.groupCollapsed = b.groupCollapsed.length ? [] : groups.map(g => g.key); save(); renderBoard(); } }) : null,
+      hasGrouping ? el("button", { class: "btn ghost", type: "button", text: "Reset grouping",
+        title: "Remove the grouping: group fields, rows per group, picked by, per-group sorts and limits",
+        onclick: () => { resetGrouping(); save(); renderBoard(); } }) : null,
       anyOwnSort ? el("button", { class: "btn ghost", type: "button", text: "Reset group sorts", title: `Every group sorted by the default (${columns.find(c => c.key === sort.key)?.label ?? sort.key})`,
         onclick: () => { b.groupSort = {}; save(); renderBoard(); } }) : null));
   const filterRow = activeVF.length ? el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Column filters" }),
@@ -2354,7 +2449,11 @@ function renderBoard() {
             + (filteredOut ? ` · ${filteredOut} hidden by the status filter` : "")
             + (vfHidden ? ` · ${vfHidden} hidden by column filters` : "")
             + (grouped ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : "") })),
-        csvBtn),
+        el("div", { class: "board-head-actions" },
+          el("button", { class: "btn", type: "button", text: "Reset groups & filters", disabled: !(hasGrouping || hasFilters),
+            title: hasGrouping || hasFilters ? "Remove the grouping and every column value filter" : "No grouping or column filter to reset",
+            onclick: () => { resetGrouping(); b.valueFilters = {}; closeValueFilter(); save(); renderBoard(); } }),
+          csvBtn)),
       el("div", { class: "board-controls" },
         el("label", { class: "ctl" }, el("span", { text: "Runs" }), scope),
         el("label", { class: "ctl" }, el("span", { text: "Row per run" }), critSelect, removeCrit),

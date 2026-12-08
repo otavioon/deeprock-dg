@@ -570,12 +570,29 @@ ssh -L 8050:localhost:8050 <node>
     Clicking a header sorts only that group (*Reset sort* goes back to the
     default; *Sort all groups so* makes it the default and clears the
     per-group sorts). *Top N per group* limits every group's rows after
-    sorting, and each group's *Rows* menu overrides it. Ranks and *Highlight
+    sorting, and each group's *Rows* menu overrides it. *Picked by* (shown
+    when a limit is set) chooses which rows a limit keeps: the first ones of
+    the group's sort (default), or the lowest/highest of any column (e.g.
+    *Top 1* picked by highest `test_mIoU` keeps each group's best run, while
+    the table can still be sorted by another column). Ranks and *Highlight
     best* are per group, among the rows shown. The ▾ in a bar collapses that
     group (*Collapse all* / *Expand all*). Changing the group fields resets
     the per-group sorts, limits and collapsed groups. Without group fields
     the table is the usual single table. The CSV and *Run folders* follow
     the shown rows (grouped CSV: a `group` column, rank within the group).
+  - **Improvement (Δ):** *+ Improvement (Δ)* on the Columns line adds, for a
+    metric column, a `Δ <metric>` column right after it: the row's value minus
+    the value of the first row shown in its group (in the whole table when not
+    grouped; that row shows *ref*). Green = better than the reference row,
+    red = worse (lower is better for loss/error metrics). The tooltip also
+    gives the difference in % of the reference. Δ columns follow the order of
+    the rows, so they cannot be sorted or filtered themselves: sort the group
+    to choose the reference row. Remove one with its chip's ×. In the CSV
+    they are `Δ <metric>` columns.
+  - **Resetting:** *Reset grouping* (Group by line) removes the group fields,
+    rows per group, *picked by* and every per-group sort, limit and collapse;
+    *Clear all* (Column filters line) removes every column filter; **Reset
+    groups & filters** (next to *Download CSV*) does both.
   - **Options:** **Highlight best** shows the best value of each column in
     bold (lowest for loss/error metrics, highest otherwise). **Hide runs
     without the criterion metric** and **Download CSV** are on the same
