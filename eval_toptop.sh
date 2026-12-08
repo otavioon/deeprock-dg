@@ -23,7 +23,7 @@ EVAL="regular"
 HEAD=""
 LR="1e-4"
 MODEL=""            # sfm/ncs/dinov2/dinov3: registry name (default: first model of the family in models_registry.csv)
-ALGORITHM_CONFIG="erm_default"
+ALGORITHM_CONFIG="erm_plusplus_fixed"
 STAGES="train+evaluate"
 BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | on | off
 PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
@@ -60,7 +60,7 @@ Options:
   --lr   FLOAT              Learning rate (default: 1e-4)
   --model NAME              (sfm/ncs/dinov2/dinov3) MLflow registry name, a row of models_registry.csv with
                             pretrain=<backbone> (default: the first one). Also the <model> part of the log folder
-  --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_default)
+  --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_plusplus_fixed)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
   --lr-plateau config|on|off         ReduceLROnPlateau on val_loss (default: config)

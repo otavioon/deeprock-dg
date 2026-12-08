@@ -257,7 +257,7 @@ python eval_sfm.py --help
 | `-p, --prediction-head` | DeepLab: `linear mlp aspp linear-regression mlp-regression`. SFM/NCS/DINOv2/DINOv3: `pup` instead of `aspp`. The `-regression` variants use a small head whose output is not interpolated. Default: `linear-regression` (regular), `linear` (fewshot) |
 | `-r, --random` / `-f, --freeze` | Random-initialized backbone (DeepLab only) / frozen backbone |
 | `-s, --seed` | Seed, also the run id (`execution_id`) |
-| `-a, --algorithm_config` | Name from `algorithm_configs.yaml` (default `erm_default`) |
+| `-a, --algorithm_config` | Name from `algorithm_configs.yaml` (default `erm_plusplus_fixed`) |
 | `--lr` | Learning rate (default `1e-4`) |
 | `--tasks` | Subset of the script's tasks (`task_images` in the script) |
 | `--stages`, `--[no-]skip-completed` | Override the per-mode defaults |
@@ -366,27 +366,36 @@ Each run (task, seed) gets its own folder:
 | Name | Algorithm | Options (`algorithm_kwargs`) |
 |---|---|---|
 | `erm` | Empirical Risk Minimization: minimizes the task loss. Same as training without the algorithm API. | none |
+| `erm_plusplus` | ERM++ (Teterwak et al., 2023): ERM with a head-only warm-up (the prediction head: ASPP for DeepLab, PUP for the ViTs), a simple moving average (SMA) of the weights used for validation, test and checkpoint evaluation, and optionally the LARS optimizer. Uses the model's learning rates. | `head_steps` (head-only steps, default 0), `sma_start_iter` (step where averaging starts, default 0.05), `use_sma_for_prediction` (default true), `use_lars` (default false), `weight_decay` (default 0), `optimizer_kwargs` / `head_optimizer_kwargs` (e.g. LARS `momentum`, `trust_coefficient`). Steps: an int is a number of steps, a float in [0, 1] a fraction of the training steps |
 | `rsc` | Representation Self-Challenging (Huang et al., ECCV 2020), adapted to dense prediction. In each step it mutes the feature channels with the largest gradient for the true class, and the model trains on these "challenged" features. | `rsc_f_drop_factor` (fraction of channels muted, default 1/3), `rsc_b_drop_factor` (fraction of the batch that is masked, default 1/3), `warmup_epochs` (initial epochs trained with plain ERM, default 0) |
 
 The evaluation scripts read named configs from `algorithm_configs.yaml`:
 
 ```yaml
-erm_default:
+erm_fixed:                         # task batch size, constant learning rate
   algorithm: erm
-  batch_size_finder: true          # optional, default true
-  reduce_lr_on_plateau: true       # optional, default true
+  batch_size_finder: false         # optional, default true
+  reduce_lr_on_plateau: false      # optional, default true
 
-rsc_default:
+rsc_fixed:
   algorithm: rsc
   algorithm_kwargs:
     rsc_f_drop_factor: 0.333
     rsc_b_drop_factor: 0.333
     warmup_epochs: 5
-  batch_size_finder: true
-  reduce_lr_on_plateau: true
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
 
-erm_fixed:                         # task batch size, constant learning rate
-  algorithm: erm
+erm_plusplus_fixed:                # default of the eval scripts and submit_all_*.sh
+  algorithm: erm_plusplus
+  algorithm_kwargs:
+    use_lars: true
+    head_steps: 0
+    sma_start_iter: 0.05           # 5% of the training steps
+    use_sma_for_prediction: true
+    weight_decay: 0.0
+    optimizer_kwargs:
+      trust_coefficient: 0.02      # LARS
   batch_size_finder: false
   reduce_lr_on_plateau: false
 ```
@@ -772,7 +781,7 @@ as `.npy` files. Each `tasks/<task>/<dataset>/` folder contains:
 deeprock/                    # the benchmark package (see API.md)
 ├── main.py                  # benchmark(): TASKS, PREDICTION_HEADS, ALGORITHMS registries
 ├── cli.py                   # jsonargparse CLI + run_benchmark() wrapper
-├── algorithms/              # Algorithm base class, ERM, RSC
+├── algorithms/              # Algorithm base class, ERM, RSC, ERM++ (erm_plusplus.py, with LARS)
 ├── model.py, model_bsds.py  # DeepRockModel (backbone + adapter + head), Thebe BSDS variant
 ├── tasks/                   # task definitions: loss, metrics, evaluation protocol
 ├── datamodules/             # datasets, dataloaders, subsets

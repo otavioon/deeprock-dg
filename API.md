@@ -14,6 +14,7 @@ see [README.md](README.md).
   - [`Algorithm`](#algorithm)
   - [ERM](#erm)
   - [RSC](#rsc)
+  - [ERM++](#erm-1)
   - [Adding a new algorithm](#adding-a-new-algorithm)
 - [Tasks and evaluation protocol](#tasks-and-evaluation-protocol)
 - [Prediction heads](#prediction-heads)
@@ -40,7 +41,8 @@ deeprock.main.benchmark(backbone, task, ..., algorithm="erm", algorithm_kwargs=N
 │
 └── Algorithm (deeprock/algorithms)          wraps the model; defines the training step
     ├── ERM
-    └── RSC
+    ├── RSC
+    └── ERMPlusPlus
           │
           ▼
     Lightning Trainer: fit (train + val), then test, once per checkpoint
@@ -176,7 +178,7 @@ All three are in `deeprock/main.py`:
 ```python
 TASKS: Dict[str, Tuple[TaskClass, Dict[str, Any]]]     # "salt:tgs" -> (SaltTask, {"dataset": "tgs"})
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]]  # "linear" | "mlp" | "aspp" | "pup"
-ALGORITHMS: Dict[str, Callable[..., Algorithm]]        # "erm" -> ERM, "rsc" -> RSC
+ALGORITHMS: Dict[str, Callable[..., Algorithm]]        # "erm" -> ERM, "rsc" -> RSC, "erm_plusplus" -> ERMPlusPlus
 ```
 
 To add an entry, register it here. The CLI (`deeprock/cli.py`) reads
@@ -379,6 +381,41 @@ pixels (`y != -1`):
 
 Extra logs: `train_step/rsc_active` (0 during warmup, 1 after),
 `train_step/rsc_mean_mask` and `train_step/rsc_mean_change`.
+
+### ERM++
+
+`deeprock/algorithms/erm_plusplus.py`: ERM++ (Teterwak et al., 2023), ported
+from minerva-domainbed.
+
+```python
+ERMPlusPlus(model, num_domains=1, weight_decay=0.0, head_steps=0, sma_start_iter=0.05,
+            use_sma_for_prediction=True, use_lars=False, optimizer_kwargs=None,
+            head_optimizer_kwargs=None, head_module_names=("prediction_head", "adapter"))
+```
+
+- **Loss:** the same step as ERM (`model._single_step`, same `train_loss` and
+  training metrics).
+- **Head warm-up:** manual optimization with two optimizers. For the first
+  `head_steps` steps only the head is optimized: the modules of
+  `head_module_names` that are `nn.Module`s, i.e. the prediction head (ASPP,
+  PUP, ...) and the adapter when it has parameters (adapters are usually plain
+  functions). Then the whole model (a frozen backbone stays frozen).
+- **Optimizer:** `LARS` (in the same file) with `use_lars`, otherwise the
+  model's optimizer (`benchmark(optimizer=...)`), with the model's learning
+  rates (backbone, head) and `weight_decay`.
+- **SMA:** `sma` (`nn.ModuleDict` with copies of the backbone and prediction
+  head) follows the weights until `sma_start_iter`, then averages them after
+  every step (floating-point buffers too; integer buffers are copied).
+- **Evaluation:** with `use_sma_for_prediction`, the SMA weights are swapped
+  into the model for validation, test and predict, so metrics, checkpoint
+  selection (`val_loss`) and the final evaluation of every checkpoint use the
+  averaged model. Checkpoints keep both: `model.*` (online) and `sma.*`.
+- **Steps:** `head_steps` and `sma_start_iter` take an int (steps) or a float
+  in [0, 1] (fraction of `trainer.estimated_stepping_batches`, resolved when
+  training starts and printed).
+- **Extra logs:** `train_step/head_only` and `train_step/sma_count`.
+- **Limitations:** ReduceLROnPlateau only acts on the full-model optimizer.
+  The SMA copy doubles the memory of the weights.
 
 ### Adding a new algorithm
 
@@ -591,7 +628,11 @@ Experiment folder name:
   trainable).
 - **Training:** algorithm and options, learning rates, optimizer, epochs or
   steps, precision and devices.
-- **Environment:** Python, torch and Lightning versions, CUDA and GPUs.
+- **Environment:** Python, torch and Lightning versions, CUDA and GPUs, and
+  `variables`: the environment variables (also printed when `benchmark()`
+  starts). Values of variables named like `*SECRET*`, `*PASSWORD*`,
+  `*TOKEN*`, `*KEY*`, `*AUTH*`, ... are replaced by `***`, and credentials
+  in URLs (`scheme://user:pass@host`) by `***@`.
 - **Run information:** host, command, git commit and uncommitted changes.
 - **`extra`:** your `run_metadata`.
 

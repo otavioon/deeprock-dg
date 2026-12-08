@@ -9,7 +9,7 @@ One script per backbone, with `--eval regular|fewshot`:
   Logs: <logs_root["fewshot"]>/<model_name>_subset=<type>__<size>/<task>/<seed>/...
 
 <model_name> = <prefix>_<head>_<pretrain|random>_<fullft|freeze>[_lr=<lr>]_algo=<config>
-(`_lr` only when lr != 1e-4; `_algo=<config>` always, e.g. `_algo=erm_default`).
+(`_lr` only when lr != 1e-4; `_algo=<config>` always, e.g. `_algo=erm_fixed`).
 """
 
 import argparse
@@ -28,7 +28,7 @@ from deeprock.main import is_training
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ALGORITHM_CONFIGS_FILE = os.path.join(SCRIPT_DIR, "algorithm_configs.yaml")
 SIZES_FILE = os.path.join(SCRIPT_DIR, "sizes.yaml")
-DEFAULT_ALGORITHM_CONFIG = "erm_default"
+DEFAULT_ALGORITHM_CONFIG = "erm_plusplus_fixed"
 DEFAULT_LR = 1e-4
 REGULAR_EPOCHS = 100
 EVAL_TYPES = ["regular", "fewshot"]

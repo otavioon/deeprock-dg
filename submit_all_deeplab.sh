@@ -10,7 +10,8 @@ ETYPES="regular"
 EXPS="0"        # Only 0=FT+Pretrain
 HEADS="aspp"
 # ALGORITHMS_CONFIGS="erm_default rsc_default erm_fixed rsc_fixed"
-ALGORITHMS_CONFIGS="erm_fixed rsc_fixed"
+ALGORITHMS_CONFIGS="erm_fixed rsc_fixed erm_plusplus_fixed"
+# ALGORITHMS_CONFIGS="erm_plusplus_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau

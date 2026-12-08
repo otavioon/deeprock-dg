@@ -6,6 +6,8 @@ plain Python scripts that call `benchmark()` directly (e.g. eval_deeplab.py).
 """
 
 import inspect
+import os
+import re
 import socket
 import subprocess
 import sys
@@ -187,6 +189,26 @@ def _environment_info() -> Dict[str, Any]:
     return info
 
 
+# Variables whose name contains one of these words have their value masked
+_SECRET_NAME = re.compile(r"SECRET|PASSW|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|SESSION", re.IGNORECASE)
+_URL_USERINFO = re.compile(r"(://)[^/@\s]+@")
+
+
+def environment_variables() -> Dict[str, str]:
+    """The process environment variables, sorted, with secrets masked: values
+    of variables named like *SECRET*, *PASSWORD*, *TOKEN*, *KEY*, ... become
+    "***", and credentials in URLs (scheme://user:pass@host) become ***@."""
+    out = {}
+    for name in sorted(os.environ):
+        value = os.environ[name]
+        if _SECRET_NAME.search(name):
+            value = "***" if value else value
+        else:
+            value = _URL_USERINFO.sub(r"\1***@", value)
+        out[name] = value
+    return out
+
+
 def datamodule_info(datamodule: Any) -> Dict[str, Any]:
     """Public alias of the datamodule section of run_info.yaml (recomputed
     with the datamodule's current values, e.g. after a batch size search)."""
@@ -294,7 +316,10 @@ def build_run_info(
         },
         "training": training or {},
         "extra": extra or {},
-        "environment": _safe(_environment_info, {}),
+        "environment": {
+            **_safe(_environment_info, {}),
+            "variables": _safe(environment_variables, {}),
+        },
         "run_info": {
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "command": " ".join(sys.argv),

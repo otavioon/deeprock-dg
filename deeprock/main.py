@@ -23,10 +23,10 @@ from deeprock.tasks import (
     SuperResolutionTask,
 )
 from deeprock.model import DeepRockModel
-from deeprock.algorithms import Algorithm, ERM, RSC
+from deeprock.algorithms import Algorithm, ERM, ERMPlusPlus, RSC
 from deeprock.model_bsds import BSDSInference
 from deeprock.outputs import output_log_paths, using_redirected_outputs
-from deeprock.metadata import build_run_info, update_run_info
+from deeprock.metadata import build_run_info, environment_variables, update_run_info
 from deeprock.callbacks import DeviceStatsCSVMonitor, LoggedBatchSizeFinder, ReduceLROnPlateauCallback, RunInfoUpdater
 from deeprock.loggers import MergingCSVLogger
 from deeprock.prediction_heads.linear import LinearSegmentationHead
@@ -85,6 +85,7 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
 ALGORITHMS: Dict[str, Callable[..., Algorithm]] = {
     "erm": ERM,
     "rsc": RSC,
+    "erm_plusplus": ERMPlusPlus,
 }
 
 
@@ -184,7 +185,7 @@ def benchmark(
     task: str,
     data_dir: PathLike,
     logs_dir: PathLike,
-    algorithm: Literal["erm", "rsc"] = "erm",
+    algorithm: Literal["erm", "rsc", "erm_plusplus"] = "erm",
     algorithm_kwargs: Optional[Dict[str, Any]] = None,
     prediction_head: Union[
         Literal["linear", "mlp", "aspp", "pup"], nn.Module
@@ -437,6 +438,11 @@ def benchmark(
     ):
         if log_outputs:
             print(f"Logging stdout to {stdout_path} and stderr to {stderr_path}")
+        # Environment variables (secrets masked); also saved in run_info.yaml (environment.variables)
+        env_vars = environment_variables()
+        print(f"Environment variables ({len(env_vars)}, secrets masked):")
+        for name, value in env_vars.items():
+            print(f"    {name}={value}")
         if experiment_metadata is not None:
             config_dir = logs_dir / str(execution_id) / "config.yaml"
             config_dir.parent.mkdir(parents=True, exist_ok=True)

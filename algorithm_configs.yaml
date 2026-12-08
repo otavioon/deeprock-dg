@@ -1,7 +1,7 @@
-# Experiment configs for eval_deeplab.py / eval_sfm.py (--algorithm_config NAME).
+# Experiment configs for the eval_<backbone>.py scripts (--algorithm_config NAME).
 #
 # Keys:
-#   algorithm                    erm | rsc                                    (required)
+#   algorithm                    erm | rsc | erm_plusplus                     (required)
 #   algorithm_kwargs             options of the algorithm                     (default: none)
 #   batch_size_finder            search the largest batch size that fits      (default: true)
 #   batch_size_finder_kwargs     mode (power|binsearch), steps_per_trial, max_trials,
@@ -13,35 +13,6 @@
 # --[no-]batch-size-finder / --[no-]lr-plateau on the command line override the
 # config. Results go to <...>_algo=<name> folders, so
 # give a new name to every new combination of options.
-
-erm_default:
-  algorithm: erm
-  batch_size_finder: true
-  reduce_lr_on_plateau: true
-
-rsc_default:
-  algorithm: rsc
-  algorithm_kwargs:
-    rsc_f_drop_factor: 0.333
-    rsc_b_drop_factor: 0.333
-    warmup_epochs: 5
-  batch_size_finder: true
-  reduce_lr_on_plateau: true
-
-erm_lr_reducer:
-  algorithm: erm
-  batch_size_finder: false
-  reduce_lr_on_plateau: true
-
-rsc_lr_reducer:
-  algorithm: rsc
-  algorithm_kwargs:
-    rsc_f_drop_factor: 0.333
-    rsc_b_drop_factor: 0.333
-    warmup_epochs: 5
-  batch_size_finder: false
-  reduce_lr_on_plateau: true
-
 
 # ERM with the task's fixed batch size and a constant learning rate
 erm_fixed:
@@ -55,6 +26,21 @@ rsc_fixed:
     rsc_f_drop_factor: 0.333
     rsc_b_drop_factor: 0.333
     warmup_epochs: 5
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
+# ERM++ (deeprock/algorithms/erm_plusplus.py) with LARS, fixed batch size and LR.
+# head_steps / sma_start_iter: int = steps, float in [0, 1] = fraction of the training steps
+erm_plusplus_fixed:
+  algorithm: erm_plusplus
+  algorithm_kwargs:
+    use_lars: true
+    head_steps: 0              # head-only (prediction head) warm-up steps
+    sma_start_iter: 0.05       # SMA of the weights from 5% of the training steps
+    use_sma_for_prediction: true
+    weight_decay: 0.0
+    optimizer_kwargs:
+      trust_coefficient: 0.02  # LARS (also used by the head-only optimizer)
   batch_size_finder: false
   reduce_lr_on_plateau: false
 
