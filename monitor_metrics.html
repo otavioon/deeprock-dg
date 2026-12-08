@@ -234,6 +234,36 @@
   .board-table td.left { text-align: left; }
   .run-key-cell .dash, .run-key-cell .key-space { display: inline-block; width: 14px; margin-right: 7px; vertical-align: middle; }
   .board-table tr.group td { font-variant-numeric: tabular-nums; }
+  .board-table th .th-label.has-filter { padding-right: 20px; }
+  .th-filter { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px;
+    background: transparent; color: var(--ink-3); cursor: pointer; display: grid; place-items: center; opacity: 0; z-index: 3; }
+  th:hover .th-filter, th:focus-within .th-filter, .th-filter:focus-visible, .th-filter.on { opacity: 1; }
+  .th-filter:hover { background: var(--hover); color: var(--ink); }
+  .th-filter.on { color: var(--accent); background: var(--accent-wash); }
+  .board-table-wrap.grouped .board-table { min-width: 100%; }
+  .group-bar { position: sticky; left: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 13px;
+    background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .board-table-wrap.grouped > .group-bar:first-child { border-top: 0; }
+  .group-toggle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 6px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .group-toggle:hover { background: var(--hover); }
+  .group-chevron { width: 10px; color: var(--ink-2); flex: none; }
+  .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .group-count, .group-sort { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+  .group-bar .spacer { flex: 1; }
+  .select.sm { height: 26px; font-size: 12.5px; }
+  .btn.sm { height: 26px; font-size: 12.5px; }
+  .vf-pop { position: fixed; z-index: 60; width: 290px; max-height: 380px; display: flex; flex-direction: column; gap: 8px; padding: 12px;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); font-size: 13px; }
+  .vf-title { font-weight: 600; overflow-wrap: anywhere; }
+  .vf-search { flex: none; height: 28px; }
+  .vf-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .vf-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .vf-item { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 6px; cursor: pointer; }
+  .vf-item:hover { background: var(--hover); }
+  .vf-item input { accent-color: var(--accent); margin: 0; }
+  .vf-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vf-count { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
   .status-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
   .status-chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 999px; cursor: pointer;
     border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font-size: 12.5px; }
@@ -508,6 +538,12 @@ function newBoard() {
     source: "train",              // "train" (train/metrics.csv, row picked by the criterion) | "evaluate"
     evalCkpt: "best_val",         // source "evaluate": the evaluate/<ckpt>/metrics.csv shown
     evalColumns: [],              // source "evaluate": metric columns ([] = defaults)
+    groupBy: [],                  // run-name fields (see groupFieldOptions); [] = one table
+    groupSort: {},                // group key -> { key, dir }: sort of that group (default: sort)
+    groupLimit: {},               // group key -> max rows (0 = all); default: groupLimitDefault
+    groupLimitDefault: 0,         // rows per group (0 = all)
+    groupCollapsed: [],           // group keys shown collapsed
+    valueFilters: {},             // column key -> cell texts hidden (checkbox filter)
   };
 }
 function maxRuns() { return state.settings.maxRuns === 8 ? 8 : 16; }
@@ -1772,6 +1808,7 @@ function parseRunName(run, id) {
     model: p[0] ?? "", head: p[1] ?? "", pretrain: p[2] ?? "", scenario: p.slice(3).join("_"),
     algo: kv.find(([k]) => k === "algo")?.[1] ?? "",
     args: kv.filter(([k]) => k !== "algo").map(([k, v]) => `${k}=${v}`).join(" "),
+    argMap: Object.fromEntries(kv.filter(([k]) => k !== "algo")),
     task: rest.length > 1 ? rest[0] : "",
     dataset: rest.length > 2 ? rest.slice(1, -1).join("/") : "",
     run_no: rest.length ? rest[rest.length - 1] : "",
@@ -1888,9 +1925,99 @@ function boardColumns(available) {
   return cols;
 }
 
+// Fields a leaderboard can be grouped by: parts of the run name, each
+// <key>=<value> argument of the name (e.g. lr) and the status.
+const GROUP_FIELDS = ["model", "head", "pretrain", "scenario", "algo", "task", "dataset", "run_no", "root", "status"];
+function groupFieldOptions(rows, aggregate) {
+  const args = new Set();
+  for (const r of rows) for (const k of Object.keys(r.parsed.argMap || {})) args.add(k);
+  return [...GROUP_FIELDS.filter(f => !(aggregate && f === "run_no")), ...[...args].sort().map(k => `arg:${k}`)];
+}
+function groupFieldLabel(f) { return f.startsWith("arg:") ? f.slice(4) : f.replace("_", " "); }
+function groupFieldValue(r, f) {
+  if (f === "status") return r.group ? r.st.label : (STATUS_LABELS[r.st.key] || r.st.key);
+  if (f.startsWith("arg:")) return String(r.parsed.argMap?.[f.slice(4)] ?? "");
+  return String(r.parsed[f] ?? "");
+}
+// Text of a leaderboard cell, as matched by the column value filters
+function cellText(c, r) {
+  if (c.key === "#status") return r.st.label || "–";
+  const v = c.render ? c.render(r) : c.get(r);
+  return v == null || v === "" ? "–" : String(v);
+}
+function filterIcon() {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", 11); svg.setAttribute("height", 11); svg.setAttribute("viewBox", "0 0 12 12"); svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", "M1.5 2h9L7 6.2V10L5 9V6.2z"); path.setAttribute("fill", "currentColor");
+  svg.append(path);
+  return svg;
+}
+
+// Checkbox list of a column's values (popover kept on <body>, so it survives
+// the leaderboard re-renders of the auto refresh)
+let valueFilterPop = null;
+function closeValueFilter() {
+  if (!valueFilterPop) return;
+  valueFilterPop.node.remove();
+  document.removeEventListener("pointerdown", valueFilterPop.outside, true);
+  document.removeEventListener("keydown", valueFilterPop.onKey, true);
+  window.removeEventListener("resize", closeValueFilter);
+  const anchorKey = valueFilterPop.key;
+  valueFilterPop = null;
+  return anchorKey;
+}
+function openValueFilter(anchor, column, values) {
+  if (closeValueFilter() === column.key) return;   // second click on the same button closes it
+  const b = state.board;
+  const excluded = new Set(b.valueFilters[column.key] || []);
+  const apply = () => {
+    if (excluded.size) b.valueFilters[column.key] = [...excluded]; else delete b.valueFilters[column.key];
+    save(); renderBoard();
+  };
+  const LIMIT = 500;
+  const search = el("input", { class: "input vf-search", type: "search", placeholder: "Search values", "aria-label": `Search the values of ${column.label}` });
+  const list = el("div", { class: "vf-list", role: "group", "aria-label": `Values of ${column.label}` });
+  const visible = () => { const q = search.value.trim().toLowerCase(); return values.filter(x => !q || x.v.toLowerCase().includes(q)); };
+  const draw = () => {
+    const vis = visible();
+    list.replaceChildren(...[
+      ...vis.slice(0, LIMIT).map(x => el("label", { class: "vf-item", title: x.v },
+        el("input", { type: "checkbox", ...(excluded.has(x.v) ? {} : { checked: true }),
+          onchange: e => { if (e.target.checked) excluded.delete(x.v); else excluded.add(x.v); apply(); } }),
+        el("span", { class: "vf-value", text: x.v }),
+        el("span", { class: "vf-count", text: String(x.n), title: `${x.n} row${x.n === 1 ? "" : "s"} (with the other filters)` }))),
+      vis.length > LIMIT ? el("div", { class: "msg", text: `… ${vis.length - LIMIT} more: refine the search` }) : null,
+      vis.length ? null : el("div", { class: "msg", text: "No value matches." })].filter(Boolean));
+  };
+  const setAll = on => { for (const x of visible()) { if (on) excluded.delete(x.v); else excluded.add(x.v); } draw(); apply(); };
+  const node = el("div", { class: "vf-pop", role: "dialog", "aria-label": `Filter ${column.label}` },
+    el("div", { class: "vf-title", text: `Show rows where ${column.label} is` }),
+    search,
+    el("div", { class: "vf-actions" },
+      el("button", { class: "btn ghost", type: "button", text: "All", title: "Check every value listed (search applies)", onclick: () => setAll(true) }),
+      el("button", { class: "btn ghost", type: "button", text: "None", title: "Uncheck every value listed (search applies)", onclick: () => setAll(false) }),
+      el("button", { class: "btn ghost", type: "button", text: "Clear filter", title: "Show every value of this column",
+        onclick: () => { excluded.clear(); search.value = ""; draw(); apply(); } })),
+    list);
+  search.addEventListener("input", draw);
+  draw();
+  document.body.append(node);
+  const r = anchor.getBoundingClientRect(), w = node.offsetWidth, h = node.offsetHeight;
+  node.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  node.style.top = `${r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
+  const outside = e => { if (!node.contains(e.target) && !e.target.closest?.(".th-filter")) closeValueFilter(); };
+  const onKey = e => { if (e.key === "Escape") { e.preventDefault(); closeValueFilter(); anchor.isConnected && anchor.focus(); } };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", closeValueFilter);
+  valueFilterPop = { node, key: column.key, outside, onKey };
+  search.focus();
+}
+
 function renderBoard() {
   const root = $("#board");
-  if (!root || state.screen !== "board") return;
+  if (!root || state.screen !== "board") { closeValueFilter(); return; }
   const b = state.board;
   const ids = boardRunIds();
   const available = boardMetrics(ids);
@@ -1928,12 +2055,10 @@ function renderBoard() {
   if (b.hideEmpty) rows = rows.filter(r => !r.loaded || r.chosen);
   const runCount = rows.length;
   if (b.aggregate) rows = aggregateRows(rows, metricCols);
-  // best value per metric column (of the means when aggregated)
-  const best = {};
-  if (b.highlightBest) for (const m of metricCols) {
-    const vals = rows.map(r => r.vals[m]).filter(v => v != null && isFinite(v));
-    if (vals.length > 1) best[m] = lowerIsBetter(m) ? Math.min(...vals) : Math.max(...vals);
-  }
+  // best value per metric column among the rows shown in the row's group
+  // (of the means when aggregated); filled after grouping
+  const bestOf = new Map();
+  const bestVal = (r, m) => bestOf.get(r)?.[m];
 
   // ---- columns: get (sort value), render (cell content), csv
   const multiRoot = new Set(rows.map(r => r.parsed.root)).size > 1;
@@ -1969,14 +2094,14 @@ function renderBoard() {
       return st.n === 0 ? "–" : st.std == null ? fmtValue(st.mean) : `${fmtValue(st.mean)} ± ${fmtValue(st.std)}`;
     },
     title: r => {
-      const isBest = best[m] != null && r.vals[m] === best[m];
+      const isBest = bestVal(r, m) != null && r.vals[m] === bestVal(r, m);
       const parts = [];
       if (r.group) parts.push(`${m}: mean of ${r.stats[m].n} of ${r.count} runs` + (r.stats[m].std != null ? `, sample std ${fmtValue(r.stats[m].std)}` : ""),
         ...r.members.map(x => `  run ${x.parsed.run_no}: ${fmtValue(x.vals[m])}`));
       if (isBest) parts.push(`best ${m} (${lowerIsBetter(m) ? "lowest" : "highest"})`);
       return parts.join("\n") || null;
     },
-    cls: r => `${m === crit.metric ? "crit" : ""}${best[m] != null && r.vals[m] === best[m] ? " best" : ""}`,
+    cls: r => `${m === crit.metric ? "crit" : ""}${bestVal(r, m) != null && r.vals[m] === bestVal(r, m) ? " best" : ""}`,
   }));
   const columns = [{ key: "#rank", label: "#", fixed: true, width: 44 }, ...idCols, ...stateCols, ...metricColumns];
   const firstId = idCols[0].key;
@@ -1987,16 +2112,78 @@ function renderBoard() {
     : evalSortMetric ? { key: evalSortMetric, dir: lowerIsBetter(evalSortMetric) ? 1 : -1 } : { key: firstId, dir: 1 };
   // the sort column may not exist yet (data still loading, metric absent): by name
   if (!columns.some(c => c.key === sort.key && !c.fixed)) sort = { key: firstId, dir: 1 };
-  const sortCol = columns.find(c => c.key === sort.key);
   const cmpText = (a, c) => String(a ?? "").localeCompare(String(c ?? ""), undefined, { numeric: true });
-  rows.sort((r1, r2) => {
-    const a = sortCol.get(r1), c = sortCol.get(r2);
-    if (sortCol.text) return sort.dir * cmpText(a, c) || cmpText(r1.label, r2.label);
-    const na = a == null || !isFinite(a), nc = c == null || !isFinite(c);
-    if (na !== nc) return na ? 1 : -1;             // empty last
-    if (!na && a !== c) return sort.dir * (a - c);
-    return cmpText(r1.label, r2.label);
-  });
+  const validSort = s => s && columns.some(c => c.key === s.key && !c.fixed);
+  const sortRows = (list, s) => {
+    const sortCol = columns.find(c => c.key === s.key);
+    return [...list].sort((r1, r2) => {
+      const a = sortCol.get(r1), c = sortCol.get(r2);
+      if (sortCol.text) return s.dir * cmpText(a, c) || cmpText(r1.label, r2.label);
+      const na = a == null || !isFinite(a), nc = c == null || !isFinite(c);
+      if (na !== nc) return na ? 1 : -1;             // empty last
+      if (!na && a !== c) return s.dir * (a - c);
+      return cmpText(r1.label, r2.label);
+    });
+  };
+
+  // ---- column value filters (cell texts unchecked in a column's filter)
+  if (!b.valueFilters || typeof b.valueFilters !== "object") b.valueFilters = {};
+  const vf = b.valueFilters;
+  const activeVF = columns.filter(c => !c.fixed && vf[c.key]?.length);
+  const keepRow = (r, skip) => activeVF.every(c => c === skip || !vf[c.key].includes(cellText(c, r)));
+  const unfiltered = rows;
+  rows = rows.filter(r => keepRow(r));
+  const vfHidden = unfiltered.length - rows.length;
+  // values offered in a column's filter: rows passing the other filters
+  const filterValues = c => {
+    const counts = new Map();
+    for (const r of unfiltered) if (keepRow(r, c)) { const t = cellText(c, r); counts.set(t, (counts.get(t) || 0) + 1); }
+    for (const t of vf[c.key] || []) if (!counts.has(t)) counts.set(t, 0);
+    const num = t => (c.metric || !c.text) && t !== "–" && isFinite(parseFloat(t)) ? parseFloat(t) : null;
+    return [...counts.entries()].map(([v, n]) => ({ v, n })).sort((x, y) => {
+      if (x.v === "–" || y.v === "–") return (x.v === "–") - (y.v === "–");
+      const a = num(x.v), c2 = num(y.v);
+      return a != null && c2 != null && a !== c2 ? a - c2 : cmpText(x.v, y.v);
+    });
+  };
+
+  // ---- groups (one table per group; none = one table, as before)
+  for (const k of ["groupSort", "groupLimit"]) if (!b[k] || typeof b[k] !== "object") b[k] = {};
+  if (!Array.isArray(b.groupBy)) b.groupBy = [];
+  if (!Array.isArray(b.groupCollapsed)) b.groupCollapsed = [];
+  const fieldOptions = groupFieldOptions(unfiltered, b.aggregate);
+  const groupFields = b.groupBy.filter(f => fieldOptions.includes(f));
+  const grouped = groupFields.length > 0;
+  let groups;
+  if (grouped) {
+    const byKey = new Map();
+    for (const r of rows) {
+      const values = groupFields.map(f => groupFieldValue(r, f));
+      const key = JSON.stringify([groupFields, values]);
+      if (!byKey.has(key)) byKey.set(key, { key, values, rows: [] });
+      byKey.get(key).rows.push(r);
+    }
+    groups = [...byKey.values()].sort((g1, g2) => {
+      for (let i = 0; i < groupFields.length; i++) { const d = cmpText(g1.values[i], g2.values[i]); if (d) return d; }
+      return 0;
+    });
+  } else groups = [{ key: "", values: [], rows }];
+  for (const g of groups) {
+    g.ownSort = grouped && validSort(b.groupSort[g.key]) ? b.groupSort[g.key] : null;
+    g.sort = g.ownSort || sort;
+    g.sorted = sortRows(g.rows, g.sort);
+    g.limit = grouped ? Math.max(0, Number(b.groupLimit[g.key] ?? b.groupLimitDefault) || 0) : 0;
+    g.shown = g.limit ? g.sorted.slice(0, g.limit) : g.sorted;
+    g.collapsed = grouped && b.groupCollapsed.includes(g.key);
+    if (b.highlightBest) for (const m of metricCols) {
+      const vals = g.shown.map(r => r.vals[m]).filter(v => v != null && isFinite(v));
+      if (vals.length < 2) continue;
+      const v = lowerIsBetter(m) ? Math.min(...vals) : Math.max(...vals);
+      for (const r of g.shown) { if (!bestOf.has(r)) bestOf.set(r, {}); bestOf.get(r)[m] = v; }
+    }
+  }
+  const shownRows = groups.flatMap(g => g.shown);
+  const groupName = g => groupFields.map((f, i) => `${groupFieldLabel(f)} = ${g.values[i] || "–"}`).join(" · ");
 
   // ---- controls
   const scope = el("div", { class: "seg", role: "group", "aria-label": "Runs in the leaderboard" },
@@ -2052,41 +2239,109 @@ function renderBoard() {
   for (const m of remaining) addCol.append(el("option", { value: m, text: m }));
   chips.append(addCol);
 
-  const csvBtn = el("button", { class: "btn", type: "button", title: "Download the leaderboard as CSV", onclick: () => downloadBoardCsv(columns, rows) }, el("span", { text: "Download CSV" }));
+  const csvBtn = el("button", { class: "btn", type: "button", title: "Download the leaderboard as CSV (rows as shown: filters, groups and row limits)",
+    onclick: () => downloadBoardCsv(columns, groups, grouped ? groupName : null) }, el("span", { text: "Download CSV" }));
   const loading = rows.filter(r => !r.loaded).length;
   const missing = rows.filter(r => r.loaded && !r.chosen).length;
 
-  // ---- table
-  const colgroup = el("colgroup", {}, ...columns.map(c => {
-    const col = el("col", {}); col.style.width = `${b.widths[c.key] || c.width}px`; return col; }));
-  const head = el("tr", {}, ...columns.map((c, ci) => {
-    const active = c.key === sort.key;
-    const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.left || c.text ? " left" : ""}`,
-      title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort, drag the edge to resize`,
-      "aria-sort": active ? (sort.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
-      el("span", { class: "th-label", text: c.label + (active ? (sort.dir === 1 ? " ▲" : " ▼") : "") }));
-    if (!c.fixed) {
-      th.addEventListener("click", e => { if (e.target.classList.contains("col-resize")) return;
-        b.sort = { key: c.key, dir: active ? -sort.dir : (c.text ? 1 : (c.key === crit.metric && crit.kind === "max" ? -1 : 1)) }; save(); renderBoard(); });
-      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } });
-    }
-    const handle = el("span", { class: "col-resize", title: "Drag to resize (double-click to reset)" });
-    attachColumnResize(handle, colgroup.children[ci], c);
-    th.append(handle);
-    return th;
-  }));
-  let rank = 0;
-  const body = rows.map(r => {
-    const ranked = r.chosen ? ++rank : null;
-    return el("tr", { class: `${r.chosen ? "" : "empty"}${r.group ? " group" : ""}` }, ...columns.map(c => {
-      if (c.key === "#rank") return el("td", { class: "rank", text: ranked == null ? "–" : String(ranked) });
-      const td = el("td", { class: `${c.left || c.text ? "left" : ""} ${c.cls ? c.cls(r) : ""}`.trim() });
-      const title = c.title ? c.title(r) : (c.text ? r.id : null);
-      if (title) td.title = title;
-      if (c.renderNode) td.append(c.renderNode(r)); else td.textContent = c.render ? c.render(r) : String(c.get(r) ?? "–");
-      return td;
+  // ---- tables (one per group)
+  const setSort = (g, s2) => { if (grouped) b.groupSort[g.key] = s2; else b.sort = s2; save(); renderBoard(); };
+  const buildTable = g => {
+    const gs = g.sort;
+    const colgroup = el("colgroup", {}, ...columns.map(c => {
+      const col = el("col", { "data-col": c.key }); col.style.width = `${b.widths[c.key] || c.width}px`; return col; }));
+    const head = el("tr", {}, ...columns.map((c, ci) => {
+      const active = c.key === gs.key;
+      const filtered = !c.fixed && vf[c.key]?.length;
+      const th = el("th", { class: `${c.fixed ? "" : "sortable"}${active ? " sorted" : ""}${c.crit ? " crit" : ""}${c.left || c.text ? " left" : ""}`,
+        title: c.fixed ? "" : `${c.label}${c.crit ? " (criterion)" : ""} — click to sort${grouped ? " this group" : ""}, drag the edge to resize`,
+        "aria-sort": active ? (gs.dir === 1 ? "ascending" : "descending") : "none", tabindex: c.fixed ? null : "0" },
+        el("span", { class: `th-label${c.fixed ? "" : " has-filter"}`, text: c.label + (active ? (gs.dir === 1 ? " ▲" : " ▼") : "") }));
+      if (!c.fixed) {
+        th.addEventListener("click", e => { if (e.target.closest(".col-resize, .th-filter")) return;
+          setSort(g, { key: c.key, dir: active ? -gs.dir : (c.text ? 1 : (c.key === crit.metric && crit.kind === "max" ? -1 : 1)) }); });
+        th.addEventListener("keydown", e => { if (e.target === th && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); th.click(); } });
+        th.append(el("button", { class: `th-filter${filtered ? " on" : ""}`, type: "button",
+          title: filtered ? `Filter on ${c.label}: ${vf[c.key].length} value(s) hidden` : `Filter ${c.label} by value`,
+          "aria-label": `Filter ${c.label} by value`, "aria-haspopup": "dialog",
+          onclick: e => { e.stopPropagation(); openValueFilter(e.currentTarget, c, filterValues(c)); } }, filterIcon()));
+      }
+      const handle = el("span", { class: "col-resize", title: "Drag to resize (double-click to reset)" });
+      attachColumnResize(handle, colgroup.children[ci], c);
+      th.append(handle);
+      return th;
     }));
-  });
+    let rank = 0;
+    const body = g.shown.map(r => {
+      const ranked = r.chosen ? ++rank : null;
+      return el("tr", { class: `${r.chosen ? "" : "empty"}${r.group ? " group" : ""}` }, ...columns.map(c => {
+        if (c.key === "#rank") return el("td", { class: "rank", text: ranked == null ? "–" : String(ranked) });
+        const td = el("td", { class: `${c.left || c.text ? "left" : ""} ${c.cls ? c.cls(r) : ""}`.trim() });
+        const title = c.title ? c.title(r) : (c.text ? r.id : null);
+        if (title) td.title = title;
+        if (c.renderNode) td.append(c.renderNode(r)); else td.textContent = c.render ? c.render(r) : String(c.get(r) ?? "–");
+        return td;
+      }));
+    });
+    return el("table", { class: "board-table" }, colgroup, el("thead", {}, head), el("tbody", {}, ...body));
+  };
+  const LIMITS = [1, 3, 5, 10, 20, 50];
+  const limitText = n => (n ? `top ${n}` : "all");
+  const groupBar = g => {
+    const name = groupName(g);
+    const sortLabel = s2 => `${columns.find(c => c.key === s2.key)?.label ?? s2.key} ${s2.dir === 1 ? "▲" : "▼"}`;
+    const own = b.groupLimit[g.key];
+    const limitSel = el("select", { class: "select sm", "aria-label": `Rows shown in group ${name}`, title: "Rows shown in this group (after sorting)",
+      onchange: e => { if (e.target.value === "") delete b.groupLimit[g.key]; else b.groupLimit[g.key] = Number(e.target.value); save(); renderBoard(); } },
+      el("option", { value: "", text: `Rows: default (${limitText(b.groupLimitDefault)})` }),
+      el("option", { value: "0", text: "Rows: all" }),
+      ...LIMITS.map(n => el("option", { value: String(n), text: `Rows: top ${n}` })));
+    if (own != null && own !== 0 && !LIMITS.includes(own)) limitSel.append(el("option", { value: String(own), text: `Rows: top ${own}` }));
+    limitSel.value = own == null ? "" : String(own);
+    return el("div", { class: "group-bar" },
+      el("button", { class: "group-toggle", type: "button", "aria-expanded": String(!g.collapsed), title: g.collapsed ? "Show this group" : "Hide this group's table",
+        onclick: () => { b.groupCollapsed = g.collapsed ? b.groupCollapsed.filter(k => k !== g.key) : [...b.groupCollapsed, g.key]; save(); renderBoard(); } },
+        el("span", { class: "group-chevron", text: g.collapsed ? "▸" : "▾", "aria-hidden": "true" }), el("span", { class: "group-name", text: name, title: name })),
+      el("span", { class: "group-count", text: g.shown.length < g.sorted.length ? `${g.shown.length} of ${g.sorted.length} rows` : `${g.sorted.length} row${g.sorted.length === 1 ? "" : "s"}` }),
+      el("span", { class: "spacer" }),
+      g.ownSort ? el("span", { class: "group-sort", text: `sorted by ${sortLabel(g.ownSort)}` }) : null,
+      g.ownSort ? el("button", { class: "btn ghost sm", type: "button", text: "Reset sort", title: `Back to the default sort (${sortLabel(sort)})`,
+        onclick: () => { delete b.groupSort[g.key]; save(); renderBoard(); } }) : null,
+      g.ownSort ? el("button", { class: "btn ghost sm", type: "button", text: "Sort all groups so", title: "Make this the sort of every group",
+        onclick: () => { b.sort = g.ownSort; b.groupSort = {}; save(); renderBoard(); } }) : null,
+      limitSel);
+  };
+
+  // ---- group by / column filter controls
+  const resetGroupState = () => { b.groupSort = {}; b.groupLimit = {}; b.groupCollapsed = []; };
+  const addGroup = el("select", { class: "select add-metric", "aria-label": "Group the table by",
+    onchange: e => { if (!e.target.value) return; b.groupBy = [...groupFields, e.target.value]; resetGroupState(); save(); renderBoard(); } });
+  const freeFields = fieldOptions.filter(f => !groupFields.includes(f));
+  addGroup.append(el("option", { value: "", text: grouped ? "+ Then by" : "+ Group by" }));
+  for (const f of freeFields) addGroup.append(el("option", { value: f, text: groupFieldLabel(f) }));
+  const defaultLimit = el("select", { class: "select", "aria-label": "Rows shown per group", title: "Rows shown per group, after sorting (a group can override it)",
+    onchange: e => { b.groupLimitDefault = Number(e.target.value); save(); renderBoard(); } },
+    el("option", { value: "0", text: "All rows per group" }), ...LIMITS.map(n => el("option", { value: String(n), text: `Top ${n} per group` })));
+  defaultLimit.value = String(LIMITS.includes(b.groupLimitDefault) ? b.groupLimitDefault : 0);
+  const anyOwnSort = groups.some(g => g.ownSort);
+  const groupRow = el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Group by" }),
+    el("div", { class: "chips" },
+      ...groupFields.map(f => el("span", { class: "chip", title: groupFieldLabel(f) }, el("span", { text: groupFieldLabel(f) }),
+        el("button", { title: `Stop grouping by ${groupFieldLabel(f)}`, "aria-label": `Stop grouping by ${groupFieldLabel(f)}`,
+          onclick: () => { b.groupBy = groupFields.filter(x => x !== f); resetGroupState(); save(); renderBoard(); } }, xIcon()))),
+      freeFields.length ? addGroup : null,
+      grouped ? defaultLimit : null,
+      grouped && groups.length > 1 ? el("button", { class: "btn ghost", type: "button", text: b.groupCollapsed.length ? "Expand all" : "Collapse all",
+        onclick: () => { b.groupCollapsed = b.groupCollapsed.length ? [] : groups.map(g => g.key); save(); renderBoard(); } }) : null,
+      anyOwnSort ? el("button", { class: "btn ghost", type: "button", text: "Reset group sorts", title: `Every group sorted by the default (${columns.find(c => c.key === sort.key)?.label ?? sort.key})`,
+        onclick: () => { b.groupSort = {}; save(); renderBoard(); } }) : null));
+  const filterRow = activeVF.length ? el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Column filters" }),
+    el("div", { class: "chips" },
+      ...activeVF.map(c => el("span", { class: "chip", title: `Hidden ${c.label} values:\n${vf[c.key].join("\n")}` },
+        el("span", { text: `${c.label}: ${vf[c.key].length} hidden` }),
+        el("button", { title: `Clear the filter on ${c.label}`, "aria-label": `Clear the filter on ${c.label}`,
+          onclick: () => { delete vf[c.key]; save(); renderBoard(); } }, xIcon()))),
+      el("button", { class: "btn ghost", type: "button", text: "Clear all", onclick: () => { b.valueFilters = {}; save(); renderBoard(); } }))) : null;
 
   root.replaceChildren(
     el("div", { class: "board-card" },
@@ -2096,7 +2351,9 @@ function renderBoard() {
             + ` · each run: ${pickedLabel}`
             + (loading ? ` · loading ${loading}…` : "") + (missing ? ` · ${missing} without ${missingLabel}` : "")
             + (hidden ? ` · ${hidden} hidden (no ${missingLabel})` : "")
-            + (filteredOut ? ` · ${filteredOut} hidden by the status filter` : "") })),
+            + (filteredOut ? ` · ${filteredOut} hidden by the status filter` : "")
+            + (vfHidden ? ` · ${vfHidden} hidden by column filters` : "")
+            + (grouped ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : "") })),
         csvBtn),
       el("div", { class: "board-controls" },
         el("label", { class: "ctl" }, el("span", { text: "Runs" }), scope),
@@ -2129,10 +2386,16 @@ function renderBoard() {
           }),
           statusFilter.length ? el("button", { class: "btn ghost", type: "button", text: "All", title: "Show every status",
             onclick: () => { b.statusFilter = []; save(); renderBoard(); } }) : null)),
-      boardNamesBox(rows),
+      boardNamesBox(shownRows),
       el("div", { class: "board-cols" }, el("span", { class: "ctl-label", text: "Columns" }), chips),
-      rows.length ? el("div", { class: "board-table-wrap" }, el("table", { class: "board-table" }, colgroup, el("thead", {}, head), el("tbody", {}, ...body)))
-        : el("div", { class: "placeholder-inline", text: b.scope === "selected" ? "No runs selected in the sidebar." : "No run matches the sidebar filter." })));
+      groupRow,
+      filterRow,
+      rows.length
+        ? (grouped
+          ? el("div", { class: "board-table-wrap grouped" }, ...groups.flatMap(g => [groupBar(g), g.collapsed ? null : buildTable(g)]))
+          : el("div", { class: "board-table-wrap" }, buildTable(groups[0])))
+        : el("div", { class: "placeholder-inline", text: unfiltered.length ? "No row matches the column filters."
+          : b.scope === "selected" ? "No runs selected in the sidebar." : "No run matches the sidebar filter." })));
 }
 
 // Folders of the runs shown in the leaderboard (table order; an aggregated row
@@ -2205,6 +2468,8 @@ function runKeyCell(r, label) {
 
 function attachColumnResize(handle, col, column) {
   let startX = 0, startW = 0;
+  // the same column in every group's table
+  const sameCols = () => { const all = document.querySelectorAll(`#board col[data-col="${CSS.escape(column.key)}"]`); return all.length ? all : [col]; };
   handle.addEventListener("pointerdown", e => {
     e.preventDefault(); e.stopPropagation(); handle.setPointerCapture(e.pointerId);
     startX = e.clientX; startW = col.getBoundingClientRect().width || parseFloat(col.style.width) || column.width;
@@ -2213,35 +2478,38 @@ function attachColumnResize(handle, col, column) {
   handle.addEventListener("pointermove", e => {
     if (!handle.hasPointerCapture(e.pointerId)) return;
     const w = Math.max(48, Math.round(startW + e.clientX - startX));
-    col.style.width = `${w}px`; state.board.widths[column.key] = w;
+    for (const c of sameCols()) c.style.width = `${w}px`;
+    state.board.widths[column.key] = w;
   });
   const end = e => { if (handle.hasPointerCapture(e.pointerId)) { handle.releasePointerCapture(e.pointerId); document.body.classList.remove("col-resizing"); save(); } };
   handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
   handle.addEventListener("click", e => e.stopPropagation());
-  handle.addEventListener("dblclick", e => { e.stopPropagation(); delete state.board.widths[column.key]; col.style.width = `${column.width}px`; save(); });
+  handle.addEventListener("dblclick", e => { e.stopPropagation(); delete state.board.widths[column.key]; for (const c of sameCols()) c.style.width = `${column.width}px`; save(); });
 }
 
-function downloadBoardCsv(columns, rows) {
+function downloadBoardCsv(columns, groups, groupName) {
   const esc = v => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const cols = columns.filter(c => c.key !== "#rank");
-  const agg = rows.some(r => r.group);
+  const agg = groups.some(g => g.shown.some(r => r.group));
   // one CSV column per table column; aggregated metrics -> <metric>_mean, <metric>_std, <metric>_n;
-  // status as text; run id always included
-  const header = ["rank", agg ? "group_id" : "run_id"];
+  // status as text; run id always included; grouped: a "group" column, rank within the group
+  const header = [...(groupName ? ["group"] : []), "rank", agg ? "group_id" : "run_id"];
   for (const c of cols) {
     if (c.metric && agg) header.push(`${c.metric}_mean`, `${c.metric}_std`, `${c.metric}_n`);
     else header.push(c.metric || c.label);
   }
   const lines = [header.map(esc).join(",")];
-  let rank = 0;
-  for (const r of rows) {
-    const line = [r.chosen ? ++rank : "", r.id];
-    for (const c of cols) {
-      if (c.metric && agg) { const st = r.stats[c.metric]; line.push(st.mean, st.std, st.n); }
-      else if (c.key === "#status") line.push(r.st.label);
-      else line.push(c.get(r));
+  for (const g of groups) {
+    let rank = 0;
+    for (const r of g.shown) {
+      const line = [...(groupName ? [groupName(g)] : []), r.chosen ? ++rank : "", r.id];
+      for (const c of cols) {
+        if (c.metric && agg) { const st = r.stats[c.metric]; line.push(st.mean, st.std, st.n); }
+        else if (c.key === "#status") line.push(r.st.label);
+        else line.push(c.get(r));
+      }
+      lines.push(line.map(esc).join(","));
     }
-    lines.push(line.map(esc).join(","));
   }
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
   const a = el("a", { href: URL.createObjectURL(blob), download: `leaderboard_${(state.board.source === "evaluate" ? `evaluate_${state.board.evalCkpt}` : state.board.criterion).replace(/[^a-z0-9_-]+/gi, "_")}.csv` });

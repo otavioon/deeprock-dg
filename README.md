@@ -557,6 +557,25 @@ ssh -L 8050:localhost:8050 <node>
   - **Columns:** choose the metric columns; the criterion's metric is always
     shown and tinted. Click a header to sort (empty values last), and drag a
     header's right edge to resize (double-click resets).
+  - **Column value filters:** the funnel in a column header (shown on hover,
+    tinted when active) opens a checkbox list of that column's values, as
+    displayed, with their row counts (counted with the other filters), a
+    search box and All / None / Clear filter. Unchecked values are hidden.
+    Active filters are listed under *Columns* (clear one or all). They apply
+    after aggregation, to the cell text (e.g. `mean ± std`).
+  - **Group by:** pick run-name fields (model, head, pretrain, scenario,
+    algo, task, dataset, run_no, root, status, and each `key=value` part of
+    the name such as `lr`); more than one nests them (`+ Then by`). Each
+    group gets its own table under a bar with its values and row count.
+    Clicking a header sorts only that group (*Reset sort* goes back to the
+    default; *Sort all groups so* makes it the default and clears the
+    per-group sorts). *Top N per group* limits every group's rows after
+    sorting, and each group's *Rows* menu overrides it. Ranks and *Highlight
+    best* are per group, among the rows shown. The ▾ in a bar collapses that
+    group (*Collapse all* / *Expand all*). Changing the group fields resets
+    the per-group sorts, limits and collapsed groups. Without group fields
+    the table is the usual single table. The CSV and *Run folders* follow
+    the shown rows (grouped CSV: a `group` column, rank within the group).
   - **Options:** **Highlight best** shows the best value of each column in
     bold (lowest for loss/error metrics, highest otherwise). **Hide runs
     without the criterion metric** and **Download CSV** are on the same
