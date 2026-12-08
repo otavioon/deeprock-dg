@@ -1,0 +1,82 @@
+backbone:
+  class_path: deeprock.backbones.sfm.SFMViT
+  init_args:
+    vit: l
+    img_size:
+    - 112
+    - 112
+    global_pool: false
+task: salt:tgs
+data_dir: /tatu/unicamp_spfm/datasets/DeepRock
+logs_dir: logs/sfm-l__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed
+algorithm: erm
+algorithm_kwargs: {}
+prediction_head: pup
+backbone_adapter: deeprock.backbones.sfm.sfm_vit_adapter
+epochs: 100
+learning_rate: 0.0001
+freeze_backbone: false
+optimizer: torch.optim.Adam
+norm: znorm
+model_resolution: 16
+channels: 1
+enforce_interpolation: true
+accelerator: gpu
+devices: auto
+precision: 32-true
+execution_id: 2
+stages: train+evaluate
+debug_mode: false
+drop_last_train: true
+progress_bar_refresh_rate: 20
+skip_completed: true
+skip_running: true
+dry_run: false
+fast_mode: false
+bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
+log_outputs: true
+run_metadata:
+  script: eval_sfm.py
+  script_args:
+    eval_type: regular
+    prediction_head: pup
+    random: false
+    freeze: false
+    seed: 2
+    tasks:
+    - binary_channel_identification:cigChannel_augmented
+    - binary_channel_identification:cigChannel
+    - salt:tgs_augmented
+    - salt:tgs
+    - facies:aicrowd_seamai_original
+    - facies:aicrowd_seamai
+    lr: 0.0001
+    algorithm_config: erm_fixed
+    stages: train+evaluate
+    skip_completed: true
+    skip_running: true
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+    vit: l
+  eval_type: regular
+  algorithm_config:
+    name: erm_fixed
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: erm
+    batch_size_finder: false
+    reduce_lr_on_plateau: false
+  training_options:
+    batch_size_finder: false
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: false
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: /tatu/unicamp_spfm/pretrain_weights/sfm/sfm_vitl16_224.pth
+device_stats_every_n_steps: 50
+batch_size_finder: false
+batch_size_finder_kwargs: {}
+reduce_lr_on_plateau: false
+reduce_lr_on_plateau_kwargs: {}
