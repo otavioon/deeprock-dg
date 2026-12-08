@@ -106,7 +106,11 @@
   .side-title .count { text-transform: none; letter-spacing: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
 
   .roots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  .root-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .root-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); max-width: 100%; }
+  .root-chip .root-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .root-chip .root-x { flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); font-size: 13px; line-height: 16px; cursor: pointer; }
+  .root-chip .root-x:hover, .root-chip .root-x:focus-visible { background: var(--border-strong); color: var(--ink); outline: none; }
+  .root-chip .root-x:disabled { opacity: 0.5; cursor: progress; }
   .row { display: flex; gap: 6px; }
   .input {
     flex: 1; min-width: 0; height: 32px; padding: 0 10px;
@@ -719,10 +723,27 @@ function toggleRun(id) {
   if (i < 0 && !state.data[id]) refreshAll(); else renderPanes();
 }
 
+async function removeRoot(root, button) {
+  button.disabled = true;
+  try {
+    await api("api/remove_root?path=" + encodeURIComponent(root));
+  } catch (e) {
+    button.disabled = false;
+    alert(`Could not stop watching ${root}: ${e.message || e}`);
+    return;
+  }
+  state.roots = state.roots.filter(x => x !== root);
+  renderSidebar();
+  await refreshAll();  // its runs leave the list and the selection
+}
+
 function renderSidebar() {
   const roots = $("#roots");
   roots.replaceChildren(...(state.roots.length
-    ? state.roots.map(r => el("span", { class: "root-chip", title: r, text: r }))
+    ? state.roots.map(r => el("span", { class: "root-chip", title: r },
+        el("span", { class: "root-name", text: r }),
+        el("button", { type: "button", class: "root-x", title: `Stop watching ${r} (no file is deleted)`,
+                       "aria-label": `Stop watching ${r}`, text: "×", onclick: e => removeRoot(r, e.currentTarget) })))
     : [el("span", { class: "msg", text: "No folder yet" })]));
 
   const list = $("#runs");

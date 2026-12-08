@@ -480,7 +480,8 @@ ssh -L 8050:localhost:8050 <node>
   expressions (e.g. `rsc|erm_default`, `lr0[1-3]`): a run is shown when
   either form matches. A pattern that is neither is flagged and matched as
   plain text.
-  More log folders can be added from the page.
+  More log folders can be added from the page; the × after a folder name
+  stops watching it (its runs leave the list, nothing is deleted).
 - **Panes:** each pane plots one or more metrics for every selected run (color
   = run, dash = metric). Use **New pane** to watch other metrics of the same
   runs. Each pane can also switch to a log-scale y axis or a table view.

@@ -19,7 +19,8 @@ Usage (from the repository root):
 
 Only the Python standard library is needed. The server listens on 127.0.0.1
 unless `--host` says otherwise. It only reads metrics.csv files of runs found
-under the given folders (or folders added from the page).
+under the given folders (or folders added from the page). The x after a
+folder name in the page stops watching it (nothing is deleted).
 
 The leaderboard's "Delete…" button removes run folders (rm -rf). The server
 only deletes folders it listed as runs, inside its log folders, and then the
@@ -71,6 +72,22 @@ class MetricsStore:
             if root not in self.roots:
                 self.roots.append(root)
         return root
+
+    def remove_root(self, root: str) -> str:
+        """Stop watching a log folder (given as displayed by /api/runs or as a
+        path). Its runs disappear from the next scan; no file is touched."""
+        with self.lock:
+            match = next((r for r in self.roots if self._display(r) == root), None)
+            if match is None:
+                try:
+                    resolved = Path(root).expanduser().resolve()
+                except (OSError, RuntimeError):
+                    resolved = None
+                match = next((r for r in self.roots if r == resolved), None)
+            if match is None:
+                raise KeyError(f"Not a watched folder: {root}")
+            self.roots.remove(match)
+        return self._display(match)
 
     @staticmethod
     def _display(path: Path) -> str:
@@ -466,6 +483,8 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                     url_path = "/api/runs"
                 elif path.endswith("/api/add_root"):
                     url_path = "/api/add_root"
+                elif path.endswith("/api/remove_root"):
+                    url_path = "/api/remove_root"
                 elif path.endswith("/api/metrics"):
                     url_path = "/api/metrics"
                 elif path.endswith("/api/evaluations"):
@@ -500,6 +519,11 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                 elif url_path == "/api/add_root":
                     root = store.add_root(Path(query.get("path", [""])[0]))
                     self._json({"root": store._display(root)})
+                elif url_path == "/api/remove_root":
+                    try:
+                        self._json({"removed": store.remove_root(query.get("path", [""])[0])})
+                    except KeyError as e:
+                        self._json({"error": str(e.args[0])}, HTTPStatus.BAD_REQUEST)
                 elif url_path == "/api/settings":
                     self._json({"settings": views.get_settings()})
                 elif url_path == "/api/views":
