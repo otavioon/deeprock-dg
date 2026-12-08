@@ -244,6 +244,14 @@ python eval_deeplab.py --eval fewshot -p aspp --subset_type random --stages trai
 # SFM / NCS / DINOv2 / DINOv3: models of the MLflow registry (models_registry.csv),
 # chosen with --model <registry name> (default: the first one of the family)
 python eval_sfm.py --model sfm-vitmae-vitl-224 --eval regular -p pup --seed 1
+
+# SFM with the original implementation (ViT built for the task's image size, weights
+# loaded from deeprock/backbones/sfm.py SFM_CHECKPOINTS, not the registry); --vit b|l
+python eval_sfm_original.py --vit l --eval regular -p pup --seed 0
+
+# Pretrained CNN segmentation models (encoder + decoder, DEFAULT weights; the head
+# replaces the last classifier layer): upernet-convnext-large|base, deeplabv3-resnet101
+python eval_conv.py --model upernet-convnext-base --eval regular --seed 0
 python eval_ncs.py --eval regular -p pup --seed 0
 python eval_dinov2.py --model meta-dinov2-vitl4reg-lvd142M -p pup --seed 0
 python eval_dinov3.py --model spfm-dinov3-vitl-unamss-lvd_init-1node -p pup --seed 0
@@ -300,6 +308,8 @@ Runs from before this format (`deeplab_aspp_pretrain_fullft[_lr=...]_algo=...`,
 # One job
 sbatch ./eval_deeplab_toptop.sh --seed 0 --exp 0 --eval regular --head aspp --lr 1e-3 --algorithm_config rsc_default
 sbatch ./eval_sfm_toptop.sh --model sfm-vitmae-vitb-224 --seed 0 --exp 0 --eval fewshot --head pup
+sbatch ./eval_sfm_original_toptop.sh --vit b --seed 0 --exp 0 --eval regular --head pup
+sbatch ./eval_conv_toptop.sh --model deeplabv3-resnet101 --seed 0 --exp 0 --head linear
 sbatch ./eval_ncs_toptop.sh --seed 0 --exp 0 --eval regular --head pup
 sbatch ./eval_dinov2_toptop.sh --model meta-dinov2-vitl4reg-lvd142M --seed 0 --exp 0 --eval regular --head pup
 sbatch ./eval_dinov3_toptop.sh --model meta-dinov3-vitb-lvd1689m --seed 0 --exp 0 --eval regular --head pup
@@ -308,6 +318,8 @@ sbatch ./eval_dinov3_toptop.sh --model meta-dinov3-vitb-lvd1689m --seed 0 --exp 
 # every model of their family in models_registry.csv (MODELS)
 ./submit_all_deeplab.sh
 ./submit_all_sfm.sh
+./submit_all_sfm_original.sh
+./submit_all_conv.sh
 ./submit_all_ncs.sh
 ./submit_all_dinov2.sh
 ./submit_all_dinov3.sh
@@ -797,8 +809,10 @@ deeprock/                    # the benchmark package (see API.md)
 └── utils/                   # readers, setup_bsds.py, ...
 eval_common.py               # shared runner for the eval_<backbone>.py scripts
 eval_deeplab.py, eval_{sfm,ncs,dinov2,dinov3}.py # benchmark protocol per backbone (--eval regular|fewshot)
+eval_sfm_original.py, eval_conv.py  # SFM without the registry (--vit b|l); CNN segmentation models (--model)
 eval_registry.py, models_registry.csv  # shared spec / list of the MLflow registry models
-eval_toptop.sh, eval_{deeplab,sfm,ncs,dinov2,dinov3}_toptop.sh, submit_all_{deeplab,sfm,ncs,dinov2,dinov3}.sh   # Slurm
+eval_toptop.sh, eval_{deeplab,conv,sfm,sfm_original,ncs,dinov2,dinov3}_toptop.sh, submit_all_{...}.sh   # Slurm
+rename_log_folders.py        # rename old-format experiment folders (<a>_<b>_..._algo=) to the "__" format
 test_registry_models.py, test_registry_models.sh  # smoke test of the registry models
 algorithm_configs.yaml       # named algorithm configs
 sizes.yaml                   # few-shot subset sizes per task
