@@ -566,7 +566,12 @@ ssh -L 8050:localhost:8050 <node>
     e.g. to paste into `rm -rf <list>`. It follows the table: filter, scope,
     status filter and *Hide runs without…*. Paths are relative to the folder
     the monitor was started from (absolute when outside it), so run the
-    command from there.
+    command from there. **Delete…** removes these run folders from disk
+    (`rm -rf`) after you type `DELETE` in a confirmation that lists them and
+    warns when some look like they are training or evaluating. The server only
+    deletes folders it lists as runs, inside its log folders, then removes the
+    parent folders left empty (never the log folder itself). Start the monitor
+    with `--no-delete` to disable it.
   - **Views:** saved views include the leaderboard setup and which screen
     was open.
 - **Right y-axis for losses:** in a pane that mixes `*loss*` metrics with

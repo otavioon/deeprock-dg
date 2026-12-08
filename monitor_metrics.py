@@ -20,6 +20,10 @@ Usage (from the repository root):
 Only the Python standard library is needed. The server listens on 127.0.0.1
 unless `--host` says otherwise. It only reads metrics.csv files of runs found
 under the given folders (or folders added from the page).
+
+The leaderboard's "Delete…" button removes run folders (rm -rf). The server
+only deletes folders it listed as runs, inside its log folders, and then the
+parent folders left empty (up to the log folder). `--no-delete` disables it.
 """
 
 import argparse
@@ -27,6 +31,7 @@ import csv
 import json
 import math
 import os
+import shutil
 import sys
 import threading
 import time
@@ -257,6 +262,41 @@ class MetricsStore:
                         vals[key[len("epoch_"):] if key.startswith("epoch_test_") else key] = value
         return {"vals": vals} if vals else None
 
+    def delete_runs(self, run_ids: List[str]) -> dict:
+        """rm -rf the run folders of `run_ids` (known runs only, inside a log
+        root, never a root itself), then remove the parent folders left empty,
+        up to the root. Returns {"deleted": [...], "errors": {id: message}}."""
+        self.scan()
+        deleted, errors = [], {}
+        for run_id in run_ids:
+            with self.lock:
+                run_dir = self.runs.get(run_id)
+            if run_dir is None:
+                errors[run_id] = "not a known run"
+                continue
+            run_dir = run_dir.resolve()
+            root = next((r for r in self.roots if run_dir != r and r in run_dir.parents), None)
+            if root is None or run_dir.is_symlink():
+                errors[run_id] = "not inside a log folder"
+                continue
+            try:
+                shutil.rmtree(run_dir)
+            except OSError as e:
+                errors[run_id] = str(e)
+                continue
+            deleted.append(run_id)
+            parent = run_dir.parent
+            while parent != root and root in parent.parents:
+                try:
+                    parent.rmdir()  # only if empty
+                except OSError:
+                    break
+                parent = parent.parent
+        with self.lock:
+            for run_id in deleted:
+                self.runs.pop(run_id, None)
+        return {"deleted": deleted, "errors": errors}
+
     def evaluations(self, run_id: str) -> dict:
         """{ckpt_name: {"vals": {...}, "mtime"}} for every evaluate/<ckpt>/metrics.csv of the run."""
         with self.lock:
@@ -358,7 +398,7 @@ class ViewsStore:
                 self._write(views)
 
 
-def make_handler(store: MetricsStore, views: ViewsStore):
+def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = True):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # quiet
             pass
@@ -393,6 +433,18 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                 elif path.endswith("/api/settings"):
                     views.save_settings(body.get("settings"))
                     self._json({"settings": views.get_settings()})
+                    return
+                elif path.endswith("/api/delete_runs"):
+                    if not allow_delete:
+                        self._json({"error": "deleting is disabled (monitor started with --no-delete)"}, HTTPStatus.FORBIDDEN)
+                        return
+                    ids = body.get("runs")
+                    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+                        raise ValueError("'runs' must be a list of run ids")
+                    result = store.delete_runs(ids)
+                    print(f"Deleted {len(result['deleted'])} run folder(s)"
+                          + (f", {len(result['errors'])} error(s)" if result["errors"] else ""), flush=True)
+                    self._json(result)
                     return
                 else:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
@@ -442,6 +494,7 @@ def make_handler(store: MetricsStore, views: ViewsStore):
                             "roots": [store._display(r) for r in store.roots],
                             "runs": runs,
                             "time": time.time(),
+                            "can_delete": allow_delete,
                         }
                     )
                 elif url_path == "/api/add_root":
@@ -490,6 +543,10 @@ def main(argv=None):
     parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to listen on all interfaces")
     parser.add_argument("--open", action="store_true", help="Open the page in a browser")
     parser.add_argument(
+        "--no-delete", action="store_true",
+        help="Disable the page's Delete button (the server refuses to delete run folders)",
+    )
+    parser.add_argument(
         "--views-file", default="monitor_views.json",
         help="JSON file where the page's saved views are kept (default: ./monitor_views.json)",
     )
@@ -506,7 +563,7 @@ def main(argv=None):
         print("No log folder found yet; add one from the page.", file=sys.stderr)
 
     views = ViewsStore(Path(args.views_file).expanduser().resolve())
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, views))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, views, allow_delete=not args.no_delete))
     url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
     print(f"DeepRock metrics monitor on {url}")
     print(f"Watching: {', '.join(store._display(r) for r in store.roots) or '(none)'}")

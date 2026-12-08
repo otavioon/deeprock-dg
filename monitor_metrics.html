@@ -123,6 +123,9 @@
   .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
   .btn.ghost:hover { background: var(--hover); color: var(--ink); }
   .btn.icon { width: 30px; height: 30px; padding: 0; justify-content: center; }
+  .btn.danger { border-color: transparent; background: transparent; color: #c62828; }
+  .btn.danger:hover { background: rgba(198, 40, 40, 0.10); color: #c62828; }
+  .btn.danger:disabled { opacity: 0.45; cursor: default; background: transparent; }
   .btn.icon.done { color: var(--good-ink); background: var(--hover); }
   .msg { font-size: 12px; color: var(--ink-2); margin-top: 6px; min-height: 0; }
   .input.invalid { border-color: #dc3c3d; box-shadow: 0 0 0 3px rgba(220, 60, 61, 0.15); }
@@ -659,6 +662,7 @@ async function refreshAll() {
   try {
     const runs = await api("api/runs");
     state.runs = runs.runs; state.roots = runs.roots; state.serverTime = runs.time;
+    state.canDelete = runs.can_delete !== false;
     const known = new Set(state.runs.map(r => r.id));
     const before = state.selected.length;
     state.selected = state.selected.filter(id => known.has(id));
@@ -2131,7 +2135,46 @@ function boardNamesBox(rows) {
   const absolute = ids.some(id => id.startsWith("/"));
   const label = el("span", { class: "ctl-label", text: `Run folders (${ids.length})`,
     title: absolute ? "" : "Relative to the folder the monitor was started from" });
-  return el("div", { class: "board-cols names-box" }, label, text, copy);
+  const runs = rows.flatMap(r => (r.group ? r.members : [r]));
+  const del = el("button", { class: "btn danger", type: "button", text: "Delete…",
+    title: state.canDelete === false ? "Disabled: the monitor was started with --no-delete"
+      : "Delete these run folders from disk (rm -rf), after a confirmation",
+    onclick: () => deleteRunFolders(runs, del) });
+  del.disabled = !ids.length || state.canDelete === false;
+  return el("div", { class: "board-cols names-box" }, label, text, copy, del);
+}
+
+// rm -rf the run folders of `runs` (leaderboard rows) on the server, after a
+// typed confirmation; then refresh the page.
+async function deleteRunFolders(runs, button) {
+  const ids = runs.map(r => r.id);
+  if (!ids.length) return;
+  const active = runs.filter(r => ["training", "stalled", "evaluating"].includes(r.st?.key));
+  const listed = ids.slice(0, 15).join("\n") + (ids.length > 15 ? `\n… and ${ids.length - 15} more` : "");
+  const warning = active.length
+    ? `\n\n⚠ ${active.length} of them look like they are training/evaluating (or crashed during it): `
+      + "deleting a folder of a running job breaks that job."
+    : "";
+  const answer = prompt(`Delete ${ids.length} run folder(s) from disk? This cannot be undone.\n\n${listed}${warning}`
+    + `\n\nType DELETE to confirm:`);
+  if (answer === null) return;
+  if (answer.trim() !== "DELETE") { alert("Not deleted: the confirmation text was not DELETE."); return; }
+  button.disabled = true; button.textContent = "Deleting…";
+  try {
+    const res = await apiPost("api/delete_runs", { runs: ids });
+    const gone = new Set(res.deleted);
+    state.selected = state.selected.filter(id => !gone.has(id));
+    for (const id of gone) { delete state.data[id]; delete state.evals[id]; delete state.slots[id]; }
+    save();
+    const errors = Object.entries(res.errors || {});
+    if (errors.length) alert(`Deleted ${res.deleted.length} folder(s). Not deleted (${errors.length}):\n`
+      + errors.slice(0, 15).map(([id, msg]) => `${id}: ${msg}`).join("\n"));
+  } catch (e) {
+    alert(`Delete failed: ${e.message}`);
+  } finally {
+    button.textContent = "Delete…"; button.disabled = false;
+    refreshAll();
+  }
 }
 
 function runKeyCell(r, label) {
