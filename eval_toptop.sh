@@ -36,8 +36,8 @@ SKIP_RUNNING="off"  # on: skip runs that are training (TRAIN_START, no TRAIN_DON
 # TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
 # Each task has a plain and an "_augmented" version (training split augmented)
 # cigChannel (binary): binary_channel_identification:cigChannel / binary_channel_identification:cigChannel_augmented
-TASKS=("salt:tgs" "salt:tgs_augmented" "facies:aicrowd_seamai" "facies:aicrowd_seamai_augmented" "facies:f3" "facies:f3_augmented")
-
+# TASKS=("salt:tgs" "salt:tgs_augmented" "facies:aicrowd_seamai" "facies:aicrowd_seamai_augmented" "facies:f3" "facies:f3_augmented")
+TASKS=("facies:aicrowd_seamai" "facies:f3" "facies:aicrowd_seamai_augmented" "facies:f3_augmented")
 
 SIF=/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg

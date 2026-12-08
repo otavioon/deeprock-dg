@@ -1,0 +1,81 @@
+backbone:
+  class_path: deeprock.backbones.sfm.SFMViT
+  init_args:
+    vit: b
+    img_size:
+    - 1008
+    - 592
+    global_pool: false
+task: facies:aicrowd_seamai_original
+data_dir: /tatu/unicamp_spfm/datasets/DeepRock
+logs_dir: logs/sfm-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_default
+algorithm: rsc
+algorithm_kwargs:
+  rsc_f_drop_factor: 0.333
+  rsc_b_drop_factor: 0.333
+  warmup_epochs: 5
+prediction_head: pup
+backbone_adapter: deeprock.backbones.sfm.sfm_vit_adapter
+epochs: 100
+learning_rate: 0.0001
+freeze_backbone: false
+optimizer: torch.optim.Adam
+norm: znorm
+model_resolution: 16
+channels: 1
+enforce_interpolation: true
+accelerator: gpu
+devices: auto
+precision: 32-true
+execution_id: 0
+stages: train+evaluate
+debug_mode: false
+drop_last_train: true
+progress_bar_refresh_rate: 20
+skip_completed: false
+dry_run: false
+fast_mode: false
+bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
+log_outputs: true
+run_metadata:
+  script: eval_sfm.py
+  script_args:
+    eval_type: regular
+    prediction_head: pup
+    random: false
+    freeze: false
+    seed: 0
+    tasks: null
+    lr: 0.0001
+    algorithm_config: rsc_default
+    stages: train+evaluate
+    skip_completed: false
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+    vit: b
+  eval_type: regular
+  algorithm_config:
+    name: rsc_default
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: rsc
+    algorithm_kwargs:
+      rsc_f_drop_factor: 0.333
+      rsc_b_drop_factor: 0.333
+      warmup_epochs: 5
+    batch_size_finder: true
+    reduce_lr_on_plateau: true
+  training_options:
+    batch_size_finder: true
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: true
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: /tatu/unicamp_spfm/pretrain_weights/sfm/sfm_vitb16_224.pth
+device_stats_every_n_steps: 50
+batch_size_finder: true
+batch_size_finder_kwargs: {}
+reduce_lr_on_plateau: true
+reduce_lr_on_plateau_kwargs: {}
