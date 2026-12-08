@@ -39,7 +39,7 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
         BinaryChannelIdentificationTask,
         {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
-    # Same data, training split augmented as facies:aicrowd_seamai
+    # Same data, training split augmented as facies:aicrowd_seamai_augmented
     "binary_channel_identification:cigChannel_augmented": (
         BinaryChannelIdentificationTask,
         {"dataset": "cigChannel_augmented", "batch_size": 128, "eval_batch_size": 256},
@@ -48,17 +48,17 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
         ChannelIdentificationTask,
         {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
-    # Training split augmented (amplitude scaling + Gaussian blur, p=0.5 each)
+    # No augmentation
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
-    # Same data, no augmentation
-    "facies:aicrowd_seamai_original": (FaciesTask, {"dataset": "aicrowd_seamai_original"}),
+    # Same data, training split augmented (amplitude scaling + Gaussian blur, p=0.5 each)
+    "facies:aicrowd_seamai_augmented": (FaciesTask, {"dataset": "aicrowd_seamai_augmented"}),
     # F3 sections with facies labels (same data/partition as seismic_attribute_computation:F3)
     "facies:f3": (FaciesTask, {"dataset": "f3"}),
-    # Same data, training split augmented as facies:aicrowd_seamai
+    # Same data, training split augmented as facies:aicrowd_seamai_augmented
     "facies:f3_augmented": (FaciesTask, {"dataset": "f3_augmented"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
-    # Same data, training split augmented as facies:aicrowd_seamai
+    # Same data, training split augmented as facies:aicrowd_seamai_augmented
     "salt:tgs_augmented": (SaltTask, {"dataset": "tgs_augmented"}),
     "seismic_attribute_computation:F3:envelope": (
         SeismicAttributeTask,

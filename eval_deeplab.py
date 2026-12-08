@@ -17,10 +17,10 @@ from eval_common import Backbone, EvalSpec, main
 task_images = {
     "salt:tgs": (112, 112),
     "salt:tgs_augmented": (112, 112),                # training split augmented
-    "facies:aicrowd_seamai_original": (1008, 592),   # no augmentation
+    "facies:aicrowd_seamai": (1008, 592),            # no augmentation
     "facies:f3": (256, 704),                         # 255 x 701 sections
     "facies:f3_augmented": (256, 704),               # training split augmented
-    "facies:aicrowd_seamai": (1008, 592),            # training split augmented
+    "facies:aicrowd_seamai_augmented": (1008, 592),  # training split augmented
     "binary_channel_identification:cigChannel": (256, 256),
     "binary_channel_identification:cigChannel_augmented": (256, 256),  # training split augmented
     "channel_identification:cigChannel": (256, 256),

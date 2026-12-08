@@ -165,7 +165,7 @@ class GaussianBlur(_Transform):
 
 def seismic_augmentation() -> List[_Transform]:
     """Training augmentation shared by the augmented dataset variants
-    (facies:aicrowd_seamai, salt:tgs_augmented). Each step is applied
+    (facies:aicrowd_seamai_augmented, salt:tgs_augmented). Each step is applied
     independently with probability 0.5, after normalization/padding: amplitude
     scaling by a factor in [0.8, 1.25], then a Gaussian blur with sigma in
     [0.5, 1.5] px. Labels are not changed."""

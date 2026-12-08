@@ -206,7 +206,7 @@ Objects such as the backbone are given as a `class_path` plus `init_args`:
 python -m deeprock.cli \
     --backbone minerva.models.nets.image.deeplabv3.DeepLabV3Backbone \
     --backbone.pretrained false \
-    --task facies:aicrowd_seamai \
+    --task facies:aicrowd_seamai_augmented \
     --data_dir /home/shared/deeprock_datasets/ \
     --logs_dir logs_cli \
     --prediction_head linear \
@@ -660,15 +660,15 @@ df = leaderboard(["../logs"], pattern="sfm*pretrain*", criterion="last_epoch", a
 
 | Task key | Type | Head output | Loss | Main metric | Batch size (train/eval) |
 |---|---|---|---|---|---|
-| `facies:aicrowd_seamai` | multi-class segmentation (training split augmented: amplitude scaling ×[0.8, 1.25] and Gaussian blur σ∈[0.5, 1.5], each with p=0.5) | classes | cross-entropy | `miou-macro` | 8 / 1 |
-| `facies:aicrowd_seamai_original` | same data, no augmentation | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `facies:aicrowd_seamai` | multi-class segmentation (no augmentation) | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `facies:aicrowd_seamai_augmented` | same data, training split augmented: amplitude scaling ×[0.8, 1.25] and Gaussian blur σ∈[0.5, 1.5], each with p=0.5 | classes | cross-entropy | `miou-macro` | 8 / 1 |
 | `facies:f3` | multi-class segmentation, F3 sections (255 × 701) with 6 facies; same sections and partition as `seismic_attribute_computation:F3` (see `tasks/facies/F3`) | classes | cross-entropy | `miou-macro` | 8 / 1 |
-| `facies:f3_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | classes | cross-entropy | `miou-macro` | 8 / 1 |
+| `facies:f3_augmented` | same data, training split augmented as `facies:aicrowd_seamai_augmented` | classes | cross-entropy | `miou-macro` | 8 / 1 |
 | `faults:thebe` | binary segmentation | 1 | BCE + Dice | `auprc` (+ BSDS ODS/OIS) | 1024 / 1 |
 | `salt:tgs` | binary segmentation | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
-| `salt:tgs_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
+| `salt:tgs_augmented` | same data, training split augmented as `facies:aicrowd_seamai_augmented` | 1 | BCE + Dice | `tgs-iou` | 8 / 1 |
 | `binary_channel_identification:cigChannel` | binary segmentation | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
-| `binary_channel_identification:cigChannel_augmented` | same data, training split augmented as `facies:aicrowd_seamai` | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
+| `binary_channel_identification:cigChannel_augmented` | same data, training split augmented as `facies:aicrowd_seamai_augmented` | 1 | BCE + Dice | `iou_jaccard` | 128 / 256 |
 | `channel_identification:cigChannel` | multi-class segmentation | classes | cross-entropy | `miou-macro` | 128 / 256 |
 | `seismic_attribute_computation:F3:envelope` | regression | 1 | MSE | `psnr` | 8 / 1 |
 | `seismic_attribute_computation:F3:semblance` | regression | 1 | MSE | `psnr` | 8 / 1 |

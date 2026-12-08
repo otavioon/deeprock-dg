@@ -33,10 +33,9 @@ SKIP_RUNNING="off"  # on: skip runs that are training (TRAIN_START, no TRAIN_DON
 # Tasks to run, for every backbone (empty = script default: task_images in eval_<backbone>.py).
 # Overridden by --tasks.
 # TASKS=("facies:aicrowd_seamai" "salt:tgs" "seismic_attribute_computation:F3:envelope" "seismic_attribute_computation:F3:semblance" "super_resolution:seismic_super_resolution" "faults:thebe" "binary_channel_identification:cigChannel")
-# Facies: facies:aicrowd_seamai (training split augmented) / facies:aicrowd_seamai_original (no augmentation)
-# TASKS=("facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
-# cigChannel (binary): binary_channel_identification:cigChannel / binary_channel_identification:cigChannel_augmented (training split augmented)
-TASKS=("binary_channel_identification:cigChannel_augmented" "salt:tgs_augmented" "salt:tgs" "facies:aicrowd_seamai_original" "facies:aicrowd_seamai")
+# Each task has a plain and an "_augmented" version (training split augmented)
+# cigChannel (binary): binary_channel_identification:cigChannel / binary_channel_identification:cigChannel_augmented
+TASKS=("salt:tgs" "salt:tgs_augmented" "facies:aicrowd_seamai" "facies:aicrowd_seamai_augmented" "facies:f3" "facies:f3_augmented")
 
 
 SIF=/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
@@ -44,22 +43,24 @@ REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg
 
 usage() {
     cat <<USAGE
-Usage: $0 --backbone deeplab|sfm|ncs|dinov2|dinov3 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--model <registry>] [--algorithm_config <name>] [--stages <stages>]
+Usage: $0 --backbone deeplab|conv|sfm|ncs|dinov2|dinov3 --seed <int> --exp <0-3> [--eval regular|fewshot] [--head <head>] [--lr <float>] [--model <registry>] [--algorithm_config <name>] [--stages <stages>]
 
 Options:
-  --backbone deeplab|sfm|ncs|dinov2|dinov3  Backbone / script (eval_<backbone>.py) (required)
+  --backbone deeplab|conv|sfm|ncs|dinov2|dinov3  Backbone / script (eval_<backbone>.py) (required)
   --seed INT                Non-negative integer (required)
   --exp  0|1|2|3            Experiment number (required)
                     0: Pretrained   + FT
                     1: Pretrained   + Freeze
-                    2: Random       + FT       (deeplab only)
-                    3: Random       + Freeze   (deeplab only)
+                    2: Random       + FT       (deeplab and conv only)
+                    3: Random       + Freeze   (deeplab and conv only)
   --eval regular|fewshot    Evaluation type (default: regular)
   --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
+                            conv: linear|mlp|aspp (default: linear)
                             sfm/ncs/dinov2/dinov3: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
   --lr   FLOAT              Learning rate (default: 1e-4)
   --model NAME              (sfm/ncs/dinov2/dinov3) MLflow registry name, a row of models_registry.csv with
                             pretrain=<backbone> (default: the first one). Also the <model> part of the log folder
+                            (conv) upernet-convnext-large (default), upernet-convnext-base, deeplabv3-resnet101, ...
   --algorithm_config NAME   Algorithm config from algorithm_configs.yaml (default: erm_plusplus_fixed)
   --stages STAGES           train|evaluate|train+evaluate (default: train+evaluate)
   --batch-size-finder config|on|off  Batch size finder (default: config = as set in algorithm_configs.yaml)
@@ -133,6 +134,19 @@ case "$BACKBONE" in
         VALID_HEADS="aspp linear mlp mlp-regression linear-regression"
         NAME="dlv3"
         ;;
+    conv)
+        # Pretrained CNN segmentation models (deeprock/backbones/conv_seg.py)
+        SCRIPT="eval_conv.py"
+        HEAD="${HEAD:-linear}"
+        VALID_HEADS="linear mlp aspp"
+        MODELS="upernet-convnext-large upernet-convnext-base deeplabv3-resnet101 upernet-convnext-small upernet-convnext-tiny deeplabv3-resnet50"
+        MODEL="${MODEL:-upernet-convnext-large}"
+        if ! [[ " $MODELS " == *" $MODEL "* ]]; then
+            echo "Error: --model for conv must be one of: $MODELS"; exit 1
+        fi
+        EXTRA_ARGS="--model $MODEL"
+        NAME="$MODEL"
+        ;;
     sfm|ncs|dinov2|dinov3)
         SCRIPT="eval_${BACKBONE}.py"
         HEAD="${HEAD:-linear-regression}"
@@ -150,7 +164,7 @@ case "$BACKBONE" in
         NAME="$MODEL"
         ;;
     *)
-        echo "Error: --backbone must be 'deeplab', 'sfm', 'ncs', 'dinov2' or 'dinov3'"
+        echo "Error: --backbone must be 'deeplab', 'conv', 'sfm', 'ncs', 'dinov2' or 'dinov3'"
         exit 1
         ;;
 esac

@@ -47,19 +47,19 @@ _F3 = {
 class FaciesDataModule(DeepRockDataModule):
     task = "facies"
     AVAILABLE_DATASETS = {
-        # No augmentation (the dataset as used before augmentation existed).
-        "aicrowd_seamai_original": dict(_SEAMAI),
+        # No augmentation.
+        "aicrowd_seamai": dict(_SEAMAI),
         # Same data; the training split is augmented. Each step is applied
         # independently with probability 0.5 (after normalization/padding):
         # amplitude scaling by a factor in [0.8, 1.25], then a Gaussian blur
         # with sigma in [0.5, 1.5] px. Validation and test are not augmented.
-        "aicrowd_seamai": {
+        "aicrowd_seamai_augmented": {
             **_SEAMAI,
             "train_data_transforms": TransformPipeline([*seismic_augmentation(), CastTo("float32")]),
         },
         # F3 (no augmentation).
         "f3": dict(_F3),
-        # Same data; the training split is augmented as aicrowd_seamai.
+        # Same data; the training split is augmented as aicrowd_seamai_augmented.
         "f3_augmented": {
             **_F3,
             "train_data_transforms": TransformPipeline([*seismic_augmentation(), CastTo("float32")]),

@@ -32,7 +32,7 @@ class SaltDataModule(DeepRockDataModule):
     AVAILABLE_DATASETS = {
         # No augmentation.
         "tgs": dict(_TGS),
-        # Same data; the training split is augmented as facies:aicrowd_seamai
+        # Same data; the training split is augmented as facies:aicrowd_seamai_augmented
         # (deeprock.utils.transforms.seismic_augmentation: amplitude scaling in
         # [0.8, 1.25], then Gaussian blur with sigma in [0.5, 1.5] px, each with
         # probability 0.5). Validation and test are not augmented.

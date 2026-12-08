@@ -237,7 +237,7 @@ optional keys:
 - `target_size`: pad inputs to this size;
 - `folder`: the data folder name, when it is not `name`. Several variants can
   share the same files this way, as `aicrowd_seamai` and
-  `aicrowd_seamai_original` do;
+  `aicrowd_seamai_augmented` do;
 - `train_data_transforms`: transforms for the training split only, e.g.
   augmentation. Validation and test keep `data_transforms`. These run after
   normalization, padding and channel repetition, on `(C, H, W)` float arrays.
