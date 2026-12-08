@@ -20,6 +20,10 @@ from deeprock.backbones.sfm import SFM_CHECKPOINTS, instantiate, sfm_vit_adapter
 from eval_common import Backbone, EvalSpec, main
 from eval_registry import TASK_IMAGES
 
+# Training batch size of ViT-L on SEAM-AI (1008 x 592): the default (8) runs
+# out of memory on a 48 GB GPU.
+LARGE_BATCH_SIZE = {"l": {"facies:aicrowd_seamai": 4, "facies:aicrowd_seamai_augmented": 4}}
+
 
 def add_args(parser):
     parser.add_argument("--vit", "-v", choices=sorted(SFM_CHECKPOINTS), default="b", help="SFM ViT size (default: b)")
@@ -38,6 +42,7 @@ def build_backbone(task, img_size, args) -> Backbone:
         },
         adapter=sfm_vit_adapter,
         weights=None if args.random else SFM_CHECKPOINTS[args.vit],
+        benchmark_kwargs={"batch_size": bs} if (bs := LARGE_BATCH_SIZE.get(args.vit, {}).get(task)) else {},
     )
 
 

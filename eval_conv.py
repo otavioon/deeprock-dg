@@ -25,6 +25,10 @@ from eval_registry import TASK_IMAGES
 MODELS = ["upernet-convnext-large", "upernet-convnext-base", "deeplabv3-resnet101",
           *[m for m in CONV_SEG_MODELS if m not in ("upernet-convnext-large", "upernet-convnext-base", "deeplabv3-resnet101")]]
 
+# Training batch size of the large models on SEAM-AI (1008 x 592): the default
+# (8) runs out of memory on a 48 GB GPU.
+LARGE_BATCH_SIZE = {"upernet-convnext-large": {"facies:aicrowd_seamai": 4, "facies:aicrowd_seamai_augmented": 4}}
+
 
 def add_args(parser):
     parser.add_argument("--model", "-m", choices=MODELS, default=MODELS[0],
@@ -44,7 +48,11 @@ def build_backbone(task, img_size, args) -> Backbone:
         },
         adapter=None,
         weights=None if args.random else f"DEFAULT:{args.model}",
-        benchmark_kwargs={"model_resolution": module.stride, "channels": module.num_channels},
+        benchmark_kwargs={
+            "model_resolution": module.stride,
+            "channels": module.num_channels,
+            **({"batch_size": bs} if (bs := LARGE_BATCH_SIZE.get(args.model, {}).get(task)) else {}),
+        },
     )
 
 
