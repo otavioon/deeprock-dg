@@ -56,7 +56,7 @@ Options:
                     3: Random       + Freeze   (deeplab, conv and sfm_original only)
   --eval regular|fewshot    Evaluation type (default: regular)
   --head HEAD               deeplab: aspp|linear|mlp|mlp-regression|linear-regression (default: aspp)
-                            conv: linear|mlp|aspp (default: linear)
+                            conv: aspp|linear|mlp (default: aspp)
                             sfm/sfm_original/ncs/dinov2/dinov3: pup|linear|mlp|mlp-regression|linear-regression (default: linear-regression)
   --lr   FLOAT              Learning rate (default: 1e-4)
   --model NAME              (sfm/ncs/dinov2/dinov3) MLflow registry name, a row of models_registry.csv with
@@ -152,8 +152,8 @@ case "$BACKBONE" in
     conv)
         # Pretrained CNN segmentation models (deeprock/backbones/conv_seg.py)
         SCRIPT="eval_conv.py"
-        HEAD="${HEAD:-linear}"
-        VALID_HEADS="linear mlp aspp"
+        HEAD="${HEAD:-aspp}"
+        VALID_HEADS="aspp linear mlp"
         MODELS="upernet-convnext-large upernet-convnext-base deeplabv3-resnet101 upernet-convnext-small upernet-convnext-tiny deeplabv3-resnet50"
         MODEL="${MODEL:-upernet-convnext-large}"
         if ! [[ " $MODELS " == *" $MODEL "* ]]; then

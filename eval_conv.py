@@ -1,11 +1,12 @@
 """Pretrained CNN segmentation models (UPerNet ConvNeXt, DeepLabV3 ResNet) on DeepRock tasks.
 
-    python eval_conv.py --model upernet-convnext-large --eval regular  [--algorithm_config erm_fixed] ...
+    python eval_conv.py --model upernet-convnext-large --eval regular  [--prediction-head linear] ...
     python eval_conv.py --model deeplabv3-resnet101 --eval fewshot  [--subset_type random binary_tree] ...
 
 The backbone is the whole pretrained segmentation network (encoder + decoder)
-without its last classifier layer; the prediction head (default `linear`:
-1x1 convolution + bilinear upsampling) replaces it. Pretrained weights are
+without its last classifier layer; the prediction head replaces it: `aspp`
+(default; the DeepLabV3 ASPP head of eval_deeplab.py: ASPP + 3x3 conv + 1x1
+conv + bilinear upsampling) or `linear` (1x1 convolution + bilinear upsampling). Pretrained weights are
 the DEFAULT ones (Hugging Face openmmlab/upernet-convnext-*, torchvision
 DeepLabV3 COCO), downloaded on first use; `--random` builds the same
 architecture without weights. Models and details: deeprock/backbones/conv_seg.py.
@@ -61,7 +62,7 @@ SPEC = EvalSpec(
     task_images=dict(TASK_IMAGES),
     # Heads that interpolate their output to the input size (the -regression
     # heads unfold by model_resolution, which does not match the decoder stride)
-    prediction_heads=["linear", "mlp", "aspp"],
+    prediction_heads=["aspp", "linear", "mlp"],
     build_backbone=build_backbone,
     benchmark_kwargs=dict(
         optimizer=torch.optim.Adam,
@@ -71,13 +72,13 @@ SPEC = EvalSpec(
     logs_root={"regular": "logs", "fewshot": "logs_fewshot_conv"},
     eval_defaults={
         "regular": dict(
-            prediction_head="linear",
+            prediction_head="aspp",
             stages="train+evaluate",
             skip_completed=True,
             progress_bar_refresh_rate=20,
         ),
         "fewshot": dict(
-            prediction_head="linear",
+            prediction_head="aspp",
             stages="train+evaluate",
             skip_completed=True,
             progress_bar_refresh_rate=50,

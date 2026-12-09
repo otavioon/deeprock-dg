@@ -30,6 +30,11 @@ class DeepLabV3ASPP(nn.Sequential):
             nn.ReLU(),
             nn.Conv2d(256, out_channels, kernel_size=1),
         )
+        # a training batch with a single value per channel (batch of 1 through the
+        # 1x1 image-pooling branch, e.g. the last few-shot batch) uses the running
+        # statistics instead of failing; otherwise plain BatchNorm2d
+        from deeprock.backbones.conv_seg import _safe_batchnorm
+        _safe_batchnorm(self)
 
     # dims is unused; it is kept to match the interface of other prediction heads.
     def forward(self, x: Tensor, dims) -> Tensor:
