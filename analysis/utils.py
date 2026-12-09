@@ -590,3 +590,489 @@ def leaderboard(
     table = table.reset_index(drop=True)
     table.attrs.update({"criterion": criterion_label(criterion), "metrics": metrics})
     return table
+
+
+# =============================================================================
+# Evaluation results and analysis pipeline (see leaderboard_pipeline.ipynb)
+#
+#   runs  = runs_table(LOG_DIRS, source="evaluate", eval_ckpt="best_val")   # one row per run
+#   runs  = add_display_names(runs, ALGO_NAMES, DATASET_NAMES)              # algo_name, dataset_name, ...
+#   execution_summary(runs_all, expected=3)                                 # done / missing per config
+#   agg   = scale_metrics(aggregate(runs), r"iou", 100)                     # <metric>_mean / _std
+#   best  = select_hyperparams(agg, SELECTION_METRIC)                       # best config per group
+#   tabs  = results_tables(best, TABLE_METRIC)                              # model x algo, mean ± std
+#
+# Monitor-like tools: filter_values (column value filters), top_per_group
+# (rows per group, picked by a column), add_improvement (Δ to the first row
+# of each group), hide_empty (runs without the criterion metric).
+# =============================================================================
+
+# Checkpoint evaluated in evaluate/<ckpt>/ -> epoch of train/metrics.csv it
+# comes from (ModelCheckpoint monitors of deeprock/main.py)
+CKPT_CRITERION = {"best_val": "min:val_loss", "best_train": "min:train_loss", "last": "last"}
+# IoU metrics reported by default, as val_<name> and test_<name>, when present
+DEFAULT_METRIC_NAMES = ("miou-macro", "tgs-iou")
+DISPLAY_FIELDS = ["algo_name", "algo_config", "dataset_name", "dataset_config"]
+TIMESTAMP_COLUMNS = ["train_started", "train_done", "evaluate_done", "evaluated_at", "last_output"]
+
+
+_FILE_CACHE: Dict[tuple, object] = {}
+
+
+def _cached(path: Path, parse):
+    """parse(path), cached while the file's mtime and size do not change (re-running
+    notebook cells does not re-read unchanged files)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return parse(path)
+    key = (str(path), parse.__name__, st.st_mtime_ns, st.st_size)
+    if key not in _FILE_CACHE:
+        _FILE_CACHE[key] = parse(path)
+    value = _FILE_CACHE[key]
+    return value.copy() if hasattr(value, "copy") else value
+
+
+def load_evaluation(run_dir: Union[str, Path], ckpt: str = "best_val") -> Optional[Dict[str, float]]:
+    """Final result of evaluate/<ckpt>/metrics.csv, as the monitor reads it:
+    the row(s) logged at the end of the test epoch (with `epoch` set; the other
+    rows are per batch). `epoch_test_<metric>` is reported as `test_<metric>`.
+    None when the file is missing or the evaluation has not finished."""
+    path = Path(run_dir) / "evaluate" / ckpt / "metrics.csv"
+    if not path.is_file():
+        return None
+    return _cached(path, _parse_evaluation)
+
+
+def _parse_evaluation(path: Path) -> Optional[Dict[str, float]]:
+    try:
+        df = pd.read_csv(path)
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError):
+        return None
+    if "epoch" not in df.columns:
+        return None
+    final = df[pd.to_numeric(df["epoch"], errors="coerce").notna()]
+    vals: Dict[str, float] = {}
+    for col in final.columns:
+        if col in ("epoch", "step"):
+            continue
+        v = pd.to_numeric(final[col], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+        if len(v):
+            vals[col[len("epoch_"):] if col.startswith("epoch_test_") else col] = float(v.iloc[-1])
+    return vals or None
+
+
+def _natural_key(x):
+    return (0, int(x), "") if str(x).isdigit() else (1, 0, str(x))
+
+
+def _args_map(args: str) -> Dict[str, str]:
+    return dict(a.split("=", 1) for a in str(args).split() if "=" in a)
+
+
+def _load_metrics_file(path: Path) -> pd.DataFrame:
+    return load_metrics(path.parent.parent)
+
+
+def runs_table(
+    log_dirs: PathLikeList,
+    source: str = "evaluate",
+    eval_ckpt: str = "best_val",
+    only_complete: bool = True,
+    criterion: Optional[Criterion] = None,
+    metrics: Optional[Sequence[str]] = None,
+    pattern: Optional[str] = None,
+    status: Optional[Iterable[str]] = None,
+    hide_empty: bool = False,
+    stall_minutes: Optional[float] = 30,
+    regex: bool = True,
+) -> pd.DataFrame:
+    """One row per run, with the same columns for every run:
+
+        model, head, pretrain, scenario, algo, args, <one column per key=value
+        argument of the name, e.g. lr>, task, dataset, run_no, status, completed,
+        train_started, train_done, evaluate_done, evaluated_at, last_output,
+        current_epoch, planned_epochs, picked_epoch, picked_step, <metrics>,
+        run, log_dir
+
+    source="evaluate" (default): results of finished evaluations, like the
+        monitor's "Evaluation results" option. test_* metrics come from
+        evaluate/<eval_ckpt>/metrics.csv; the other metrics (val_*, train_*)
+        from train/metrics.csv at the checkpoint's epoch (best_val: lowest
+        val_loss, best_train: lowest train_loss, last: last epoch).
+        `completed` = that evaluation exists; `only_complete` keeps only those.
+    source="train": every metric from train/metrics.csv at the epoch picked by
+        `criterion` (default "min_val_loss"); `completed` = training finished
+        (TRAIN_DONE). `only_complete` keeps only those.
+
+    metrics      metric columns (default: val_/test_ + DEFAULT_METRIC_NAMES that exist)
+    pattern      run filter on the run path (wildcards or regex), status: keep these statuses
+    hide_empty   drop runs without a value for the criterion's metric (train) or
+                 without the evaluation (evaluate), like "Hide runs without ..."
+    Timestamps are pandas datetimes (evaluated_at: time the evaluation file was written).
+    """
+    if source not in ("evaluate", "train"):
+        raise ValueError("source must be 'evaluate' or 'train'")
+    if source == "evaluate" and eval_ckpt not in CKPT_CRITERION:
+        raise ValueError(f"eval_ckpt must be one of {list(CKPT_CRITERION)}")
+    crit = CKPT_CRITERION[eval_ckpt] if source == "evaluate" else normalize_criterion(criterion or "min_val_loss")
+    runs = filter_runs(find_runs(log_dirs, stall_minutes), pattern, status, regex=regex)
+
+    loaded, names = [], set()
+    for r in runs.itertuples():
+        mpath = Path(r.path) / "train" / "metrics.csv"
+        epochs = _cached(mpath, _load_metrics_file) if mpath.is_file() else load_metrics(r.path)
+        chosen = pick_epoch(epochs, crit)
+        ev = load_evaluation(r.path, eval_ckpt) if source == "evaluate" else None
+        names |= {c for c in epochs.columns if c not in ("epoch", "step")}
+        names |= set(ev or {})
+        loaded.append((r, epochs, chosen, ev))
+    if metrics is None:
+        metrics = [f"{split}_{n}" for n in DEFAULT_METRIC_NAMES for split in ("val", "test") if f"{split}_{n}" in names]
+    metrics = list(metrics)
+
+    rows, arg_keys = [], []
+    for r, epochs, chosen, ev in loaded:
+        parsed = parse_run_name(r.run)
+        args = _args_map(parsed["args"])
+        for k in args:
+            if k not in arg_keys:
+                arg_keys.append(k)
+        eval_path = Path(r.path) / "evaluate" / eval_ckpt / "metrics.csv"
+        if source == "evaluate":
+            completed = ev is not None
+        else:
+            completed = r.status in ("trained", "evaluating", "evaluated")
+        rec = {**parsed, "_args": args, "status": r.status, "completed": completed,
+               "train_started": r.train_started, "train_done": r.train_done, "evaluate_done": r.evaluate_done,
+               "evaluated_at": _mtime(eval_path) if ev is not None else None, "last_output": r.last_output,
+               "current_epoch": int(epochs["epoch"].iloc[-1]) if not epochs.empty else None,
+               "planned_epochs": r.planned_epochs,
+               "picked_epoch": int(chosen["epoch"]) if chosen is not None else None,
+               "picked_step": chosen["step"] if chosen is not None else None,
+               "run": r.run, "log_dir": r.log_dir}
+        for m in metrics:
+            if source == "evaluate" and m.startswith("test_"):
+                rec[m] = (ev or {}).get(m, np.nan)
+            else:
+                rec[m] = chosen[m] if chosen is not None and m in chosen.index else np.nan
+        rec["_empty"] = (ev is None) if source == "evaluate" else (chosen is None)
+        rows.append(rec)
+
+    head = ["model", "head", "pretrain", "scenario", "algo", "args", *arg_keys, "task", "dataset", "run_no"]
+    state = ["status", "completed", *TIMESTAMP_COLUMNS, "current_epoch", "planned_epochs", "picked_epoch", "picked_step"]
+    columns = [*head, *state, *metrics, "run", "log_dir"]
+    for rec in rows:
+        for k in arg_keys:
+            rec[k] = rec["_args"].get(k)
+    df = pd.DataFrame(rows, columns=[*columns, "_empty"])
+    if hide_empty:
+        df = df[~df["_empty"].astype(bool)]
+    if only_complete:
+        df = df[df["completed"].astype(bool)]
+    df = df[columns].reset_index(drop=True)
+    for c in ("train_started", "train_done", "evaluate_done"):
+        df[c] = pd.to_datetime(df[c], errors="coerce")
+    df["evaluated_at"] = pd.to_datetime(df["evaluated_at"], unit="s", errors="coerce")
+    for c in ("current_epoch", "planned_epochs", "picked_epoch"):
+        df[c] = df[c].astype("Int64")
+    df["completed"] = df["completed"].astype(bool)
+    df.attrs.update({"metrics": metrics, "arg_columns": arg_keys, "source": source,
+                     "eval_ckpt": eval_ckpt if source == "evaluate" else None, "criterion": criterion_label(crit)})
+    return df
+
+
+def _split_prefix(value: str, names: Dict[str, str], default_config: str) -> tuple:
+    """'erm_plusplus_fixed' with {'erm': 'ERM', 'erm_plusplus': 'ERM++'} -> ('ERM++', 'fixed'):
+    longest prefix of `names` ending at a '_' (or the end); the rest is the config."""
+    value = "" if value is None or (isinstance(value, float) and np.isnan(value)) else str(value)
+    for prefix in sorted(names, key=len, reverse=True):
+        if value == prefix or value.startswith(prefix + "_"):
+            return names[prefix], value[len(prefix):].lstrip("_") or default_config
+    return value, default_config
+
+
+def add_display_names(df: pd.DataFrame, algo_names: Dict[str, str], dataset_names: Dict[str, str],
+                      default_config: str = "default") -> pd.DataFrame:
+    """Add algo_name / algo_config after `algo` and dataset_name / dataset_config
+    after `dataset`. The name is the longest key of the dict that prefixes the
+    value (up to a "_"); the config is the rest ("default" when nothing is left).
+    Values matching no key keep their own name."""
+    out = df.copy()
+    for col, names in (("algo", algo_names), ("dataset", dataset_names)):
+        if col not in out:
+            continue
+        split = out[col].map(lambda v: _split_prefix(v, names, default_config))
+        for i, suffix in enumerate(("name", "config")):
+            new = f"{col}_{suffix}"
+            if new in out:
+                out = out.drop(columns=new)
+            out.insert(out.columns.get_loc(col) + 1 + i, new, split.str[i])
+    out.attrs.update(df.attrs)
+    return out
+
+
+def id_columns(df: pd.DataFrame) -> List[str]:
+    """Columns that identify an experiment configuration (name fields, display
+    names and key=value arguments such as lr), in table order."""
+    ids = set(NAME_FIELDS) | set(DISPLAY_FIELDS) | set(df.attrs.get("arg_columns", []))
+    return [c for c in df.columns if c in ids]
+
+
+def aggregate(df: pd.DataFrame, metrics: Optional[Sequence[str]] = None, by: Optional[Sequence[str]] = None,
+              stats: Sequence[str] = ("mean", "std")) -> pd.DataFrame:
+    """One row per configuration (by default: every id column except run_no),
+    with n_runs, runs (run numbers), status summary and <metric>_<stat> for each
+    metric (mean, std = sample std, sem, median, min, max, n = runs with a value)."""
+    unknown = [st for st in stats if st not in AGG_STATS]
+    if unknown:
+        raise ValueError(f"Unknown stats {unknown}; available: {list(AGG_STATS)}")
+    metrics = list(metrics) if metrics is not None else list(df.attrs.get("metrics", []))
+    by = list(by) if by is not None else [c for c in id_columns(df) if c != "run_no"]
+    rows = []
+    for key, g in df.groupby(by, dropna=False, sort=True):
+        key = key if isinstance(key, tuple) else (key,)
+        counts = g["status"].value_counts() if "status" in g else pd.Series(dtype=int)
+        rec = {**dict(zip(by, key)), "n_runs": len(g),
+               "runs": ",".join(sorted(g["run_no"].astype(str), key=_natural_key)) if "run_no" in g else "",
+               "status": " · ".join(f"{counts[s]} {s.replace('_', ' ')}"
+                                    for s in sorted(counts.index, key=lambda s: STATUS_ORDER.get(s, 9)))}
+        for m in metrics:
+            vals = pd.to_numeric(g[m], errors="coerce").dropna()
+            for st in stats:
+                rec[f"{m}_{st}"] = AGG_STATS[st](vals)
+        rows.append(rec)
+    out = pd.DataFrame(rows, columns=[*by, "n_runs", "runs", "status", *[f"{m}_{st}" for m in metrics for st in stats]])
+    out.attrs.update({**df.attrs, "aggregated": True, "stats": list(stats)})
+    return out
+
+
+def scale_metrics(df: pd.DataFrame, pattern: str = r"iou", factor: float = 100.0) -> pd.DataFrame:
+    """Multiply the metric columns whose name matches `pattern` (regex) by
+    `factor` (e.g. IoU -> %). Also scales aggregated <metric>_<stat> columns
+    (not the _n counts)."""
+    out = df.copy()
+    metrics = df.attrs.get("metrics", [])
+    for c in out.columns:
+        base = next((m for m in metrics if c == m or c.startswith(m + "_")), None)
+        if base is None or not re.search(pattern, base) or c.endswith("_n"):
+            continue
+        if pd.api.types.is_numeric_dtype(out[c]):
+            out[c] = out[c] * factor
+    out.attrs.update({**df.attrs, "scaled": {"pattern": pattern, "factor": factor}})
+    return out
+
+
+# ---- monitor-like tools -----------------------------------------------------
+def filter_values(df: pd.DataFrame, include: Optional[Dict[str, object]] = None,
+                  exclude: Optional[Dict[str, object]] = None) -> pd.DataFrame:
+    """Column value filters (the monitor's checkbox filters): keep rows whose
+    column value is in include[col], drop rows whose value is in exclude[col].
+    Values: one value or a list."""
+    mask = pd.Series(True, index=df.index)
+    as_list = lambda v: list(v) if isinstance(v, (list, tuple, set)) else [v]  # noqa: E731
+    for col, values in (include or {}).items():
+        mask &= df[col].isin(as_list(values))
+    for col, values in (exclude or {}).items():
+        mask &= ~df[col].isin(as_list(values))
+    out = df[mask].reset_index(drop=True)
+    out.attrs.update(df.attrs)
+    return out
+
+
+def top_per_group(df: pd.DataFrame, by: Sequence[str], metric: str, n: int = 1, ascending: bool = False) -> pd.DataFrame:
+    """The `n` best rows of each group by `metric` (highest first; ascending=True
+    for the lowest). Rows without a value come last. Like the monitor's
+    "Top N per group, picked by <column>"."""
+    out = (df.sort_values(metric, ascending=ascending, na_position="last", kind="stable")
+             .groupby(list(by), dropna=False, sort=True, group_keys=False).head(n)
+             .sort_values(list(by), kind="stable").reset_index(drop=True))
+    out.attrs.update(df.attrs)
+    return out
+
+
+def add_improvement(df: pd.DataFrame, metric: str, by: Optional[Sequence[str]] = None,
+                    order_by: Optional[str] = None, ascending: bool = True, relative: bool = False,
+                    name: Optional[str] = None) -> pd.DataFrame:
+    """Δ column (the monitor's "Improvement"): each row's `metric` minus the
+    value of the first row of its group (`by`; the whole table when None), in
+    the order given by `order_by` (default: current row order). relative=True
+    gives the difference in % of the reference value."""
+    out = df.sort_values(order_by, ascending=ascending, na_position="last", kind="stable") if order_by else df.copy()
+    groups = out.groupby(list(by), dropna=False, sort=False) if by else None
+    ref = groups[metric].transform("first") if groups is not None else pd.Series(out[metric].iloc[0] if len(out) else np.nan, index=out.index)
+    delta = out[metric] - ref
+    if relative:
+        delta = 100 * delta / ref.abs()
+    col = name or (f"Δ% {metric}" if relative else f"Δ {metric}")
+    out.insert(out.columns.get_loc(metric) + 1, col, delta)
+    out.attrs.update(df.attrs)
+    return out
+
+
+# ---- pipeline ---------------------------------------------------------------
+def execution_summary(runs: pd.DataFrame, by: Sequence[str] = ("model", "head", "pretrain", "scenario", "algo", "args", "task", "dataset"),
+                      expected: Optional[int] = None, grid: Optional[Sequence[str]] = None) -> pd.DataFrame:
+    """Executions per configuration, from a runs_table(..., only_complete=False):
+    n_found (run folders), n_completed, one column per status, n_missing =
+    expected - n_completed (expected default: the largest n_found), and the
+    completed run numbers. `grid` (e.g. ["model", "algo"]) also lists the
+    combinations of those columns never run (for each combination of the
+    other `by` columns), with n_found = 0."""
+    by = list(by)
+    rows = []
+    for key, g in runs.groupby(by, dropna=False, sort=True):
+        key = key if isinstance(key, tuple) else (key,)
+        done = g[g["completed"]]
+        rows.append({**dict(zip(by, key)), "n_found": len(g), "n_completed": len(done),
+                     **{f"n_{s}": int((g["status"] == s).sum()) for s in STATUS_ORDER},
+                     "completed_runs": ",".join(sorted(done["run_no"].astype(str), key=_natural_key))})
+    out = pd.DataFrame(rows, columns=[*by, "n_found", "n_completed", *[f"n_{s}" for s in STATUS_ORDER], "completed_runs"])
+    if grid:
+        grid = list(grid)
+        rest = [c for c in by if c not in grid]
+        combos = pd.DataFrame(list(pd.MultiIndex.from_product([sorted(runs[c].dropna().unique()) for c in grid]).to_list()), columns=grid)
+        others = runs[rest].drop_duplicates() if rest else pd.DataFrame(index=[0])
+        full = others.merge(combos, how="cross")[by]
+        out = full.merge(out, on=by, how="left")
+        for c in ["n_found", "n_completed", *[f"n_{s}" for s in STATUS_ORDER]]:
+            out[c] = out[c].fillna(0).astype(int)
+        out["completed_runs"] = out["completed_runs"].fillna("")
+    expected = int(out["n_found"].max()) if expected is None and len(out) else (expected or 0)
+    out.insert(len(by) + 2, "n_missing", (expected - out["n_completed"]).clip(lower=0))
+    # drop status columns that are 0 everywhere
+    out = out.drop(columns=[c for c in out.columns if c.startswith("n_") and c[2:] in STATUS_ORDER and not out[c].any()])
+    out.attrs["expected"] = expected
+    return out.sort_values(by, kind="stable").reset_index(drop=True)
+
+
+def _per_key(spec, key: str, what: str):
+    """spec: one value for every task/dataset, or a dict "task/dataset" -> value
+    (optional "default")."""
+    if not isinstance(spec, dict):
+        return spec
+    if key in spec:
+        return spec[key]
+    if "default" in spec:
+        return spec["default"]
+    raise KeyError(f"No {what} for {key!r}: add it to the dict (keys: {list(spec)})")
+
+
+def _metric_column(df: pd.DataFrame, metric: str, stat: str = "mean") -> str:
+    col = f"{metric}_{stat}"
+    if col in df.columns:
+        return col
+    if metric in df.columns:
+        return metric
+    raise KeyError(f"Neither {col!r} nor {metric!r} in the table")
+
+
+def select_hyperparams(agg: pd.DataFrame, metric, by: Sequence[str] = ("model", "algo_name", "task", "dataset_name"),
+                       key: Sequence[str] = ("task", "dataset_name"), mode: str = "max", stat: str = "mean",
+                       verbose: bool = True) -> pd.DataFrame:
+    """Best configuration of each group `by`: the row of `agg` (aggregate()
+    output, or a per-run table) with the highest (mode="max") or lowest
+    (mode="min") <metric>_<stat>.
+
+    metric  a metric name, or a dict "<task>/<dataset_name>" (the `key`
+            columns joined by "/") -> metric name or (metric name, mode), with
+            an optional "default" entry.
+    Returns one row per group with selection_metric and selection_value
+    columns; groups without any value are skipped (and reported). Prints the
+    chosen configuration per group when verbose."""
+    by, key = list(by), list(key)
+    config_cols = [c for c in id_columns(agg) if c not in by and c != "run_no"]
+    # the raw algo/dataset/args are redundant with their split columns
+    if "algo_name" in agg.columns:
+        config_cols = [c for c in config_cols if c != "algo"]
+    if "dataset_name" in agg.columns:
+        config_cols = [c for c in config_cols if c != "dataset"]
+    if any(c in config_cols for c in agg.attrs.get("arg_columns", [])):
+        config_cols = [c for c in config_cols if c != "args"]
+    picked, skipped = [], []
+    for group_key, g in agg.groupby(by, dropna=False, sort=True):
+        group_key = group_key if isinstance(group_key, tuple) else (group_key,)
+        k = "/".join(str(g[c].iloc[0]) for c in key)
+        spec = _per_key(metric, k, "selection metric")
+        m, md = spec if isinstance(spec, (tuple, list)) else (spec, mode)
+        col = _metric_column(agg, m, stat)
+        vals = pd.to_numeric(g[col], errors="coerce")
+        if vals.notna().sum() == 0:
+            skipped.append(dict(zip(by, group_key)))
+            continue
+        row = g.loc[vals.idxmax() if md == "max" else vals.idxmin()].copy()
+        row["selection_metric"], row["selection_value"] = f"{md} {col}", row[col]
+        row["n_candidates"] = int(vals.notna().sum())
+        picked.append(row)
+    out = pd.DataFrame(picked).reset_index(drop=True)
+    out.attrs.update({**agg.attrs, "selection_by": by, "config_columns": config_cols})
+    if verbose:
+        print(f"Best configuration per {' / '.join(by)} ({len(out)} groups):")
+        for _, r in out.iterrows():
+            group = " / ".join(str(r[c]) for c in by)
+            config = " ".join(f"{c}={r[c]}" for c in config_cols)
+            n = f", n_runs={r['n_runs']}" if "n_runs" in r else ""
+            print(f"  {group}: {config}  ->  {r['selection_metric']} = {r['selection_value']:.4g}"
+                  f" (best of {r['n_candidates']}{n})")
+        for s in skipped:
+            print(f"  skipped (no value): {' / '.join(str(v) for v in s.values())}")
+    return out
+
+
+def apply_selection(df: pd.DataFrame, selected: pd.DataFrame, on: Optional[Sequence[str]] = None) -> pd.DataFrame:
+    """Rows of `df` (per-run or aggregated) whose configuration was selected
+    (select_hyperparams output): inner join on the id columns (default: every
+    id column of `selected` present in `df`, except run_no)."""
+    on = list(on) if on is not None else [c for c in id_columns(selected) if c in df.columns and c != "run_no"]
+    out = df.merge(selected[on].drop_duplicates(), on=on, how="inner")
+    out.attrs.update(df.attrs)
+    return out
+
+
+def results_tables(agg: pd.DataFrame, metric, index: str = "model", columns: str = "algo_name",
+                   key: Sequence[str] = ("task", "dataset_name"), fmt: str = "{mean:.2f} ± {std:.2f}",
+                   fmt_mean: str = "{mean:.2f}", column_label: Optional[str] = None,
+                   column_order: Optional[Sequence[str]] = None, index_order: Optional[Sequence[str]] = None,
+                   numeric: bool = False) -> Dict[str, pd.DataFrame]:
+    """One table per task/dataset (the `key` columns joined by "/"): rows =
+    `index` values, columns = `columns` values, cells = "<mean> ± <std>" of the
+    metric reported for that task/dataset (`metric`: a name or a dict
+    "<task>/<dataset_name>" -> name, optional "default"). Without std (one
+    run) `fmt_mean` is used. Expects one row per cell (e.g. after
+    select_hyperparams); numeric=True returns the means as numbers instead.
+    column_label: format string building the column labels from the row's
+    columns instead of `columns`, e.g. "{algo_name} ({dataset_config})";
+    column_order then lists those labels."""
+    key = list(key)
+    out = {}
+    for k_vals, g in agg.groupby(key, dropna=False, sort=True):
+        k_vals = k_vals if isinstance(k_vals, tuple) else (k_vals,)
+        k = "/".join(str(v) for v in k_vals)
+        m = _per_key(metric, k, "table metric")
+        mean_col, std_col = f"{m}_mean", f"{m}_std"
+        if mean_col not in g.columns:
+            raise KeyError(f"{mean_col!r} not in the table (aggregate first)")
+        col_key = columns
+        if column_label:
+            g = g.assign(_label=g.apply(lambda r: column_label.format(**r.to_dict()), axis=1))
+            col_key = "_label"
+        dup = g.duplicated([index, col_key], keep=False)
+        if dup.any():
+            raise ValueError(f"{k}: several rows per {index}/{col_key} cell, select one configuration "
+                             f"per cell first (select_hyperparams):\n{g.loc[dup, [index, col_key]].drop_duplicates()}")
+        def cell(r):
+            mean, std = r[mean_col], r.get(std_col, np.nan)
+            if pd.isna(mean):
+                return "–"
+            return fmt.format(mean=mean, std=std) if pd.notna(std) else fmt_mean.format(mean=mean)
+        vals = g.assign(_v=g[mean_col] if numeric else g.apply(cell, axis=1))
+        t = vals.pivot(index=index, columns=col_key, values="_v")
+        cols = [c for c in (column_order or []) if c in t.columns] + [c for c in t.columns if c not in (column_order or [])]
+        rows = [r for r in (index_order or []) if r in t.index] + [r for r in t.index if r not in (index_order or [])]
+        t = t.loc[rows, cols]
+        if not numeric:
+            t = t.fillna("–")
+        t.columns.name, t.index.name = None, index
+        t.attrs.update({"key": k, "metric": m})
+        out[k] = t
+    return out
