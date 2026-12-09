@@ -1,5 +1,0 @@
-epoch,step,test_f1-macro,test_f1-micro,test_f1-weighted,test_loss,test_miou-macro,test_miou-micro,test_miou-weighted,train_f1-macro,train_f1-micro,train_f1-weighted,train_loss,train_miou-macro,train_miou-micro,train_miou-weighted,train_step/rsc_active,val_f1-macro,val_f1-micro,val_f1-weighted,val_loss,val_miou-macro,val_miou-micro,val_miou-weighted
-0,49,,,,,,,,,,,,,,,0.0,,,,,,,
-0,99,,,,,,,,,,,,,,,0.0,,,,,,,
-0,139,0.6771820187568665,0.8536809086799622,0.8581857085227966,0.40298840403556824,0.5663250684738159,0.7447148561477661,0.7658447623252869,0.7051818370819092,0.8613667488098145,0.8528664708137512,0.3711094260215759,0.6352530121803284,0.7799609899520874,0.7812787294387817,,0.7489127516746521,0.8981167674064636,0.8980143070220947,0.26102015376091003,0.6540565490722656,0.8152231574058533,0.8246965408325195
-1,149,,,,,,,,,,,,,,,0.0,,,,,,,

@@ -358,3 +358,14 @@ loop:
   precision: 32-true
   devices: 1
   world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 14000
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false

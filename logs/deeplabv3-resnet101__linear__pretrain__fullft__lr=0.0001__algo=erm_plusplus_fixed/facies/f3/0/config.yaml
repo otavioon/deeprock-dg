@@ -1,0 +1,91 @@
+backbone:
+  class_path: deeprock.backbones.conv_seg.ConvSegBackbone
+  init_args:
+    model: deeplabv3-resnet101
+    random_init: false
+task: facies:f3
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+logs_dir: logs/deeplabv3-resnet101__linear__pretrain__fullft__lr=0.0001__algo=erm_plusplus_fixed
+algorithm: erm_plusplus
+algorithm_kwargs:
+  use_lars: true
+  head_steps: 0
+  sma_start_iter: 0.05
+  use_sma_for_prediction: true
+  weight_decay: 0.0
+  optimizer_kwargs:
+    trust_coefficient: 0.02
+prediction_head: linear
+epochs: 100
+learning_rate: 0.0001
+freeze_backbone: false
+optimizer: torch.optim.Adam
+norm: znorm
+model_resolution: 16
+channels: 3
+enforce_interpolation: true
+accelerator: gpu
+devices: auto
+precision: 32-true
+execution_id: 0
+stages: train+evaluate
+debug_mode: false
+drop_last_train: true
+progress_bar_refresh_rate: 20
+skip_completed: true
+skip_running: true
+dry_run: false
+fast_mode: false
+bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
+log_outputs: true
+run_metadata:
+  script: eval_conv.py
+  script_args:
+    eval_type: regular
+    prediction_head: linear
+    random: false
+    freeze: false
+    seed: 0
+    tasks:
+    - facies:aicrowd_seamai
+    - facies:f3
+    - facies:aicrowd_seamai_augmented
+    - facies:f3_augmented
+    lr: 0.0001
+    algorithm_config: erm_plusplus_fixed
+    stages: train+evaluate
+    skip_completed: true
+    skip_running: true
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+    model: deeplabv3-resnet101
+  eval_type: regular
+  algorithm_config:
+    name: erm_plusplus_fixed
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: erm_plusplus
+    algorithm_kwargs:
+      use_lars: true
+      head_steps: 0
+      sma_start_iter: 0.05
+      use_sma_for_prediction: true
+      weight_decay: 0.0
+      optimizer_kwargs:
+        trust_coefficient: 0.02
+    batch_size_finder: false
+    reduce_lr_on_plateau: false
+  training_options:
+    batch_size_finder: false
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: false
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: DEFAULT:deeplabv3-resnet101
+device_stats_every_n_steps: 50
+batch_size_finder: false
+batch_size_finder_kwargs: {}
+reduce_lr_on_plateau: false
+reduce_lr_on_plateau_kwargs: {}
