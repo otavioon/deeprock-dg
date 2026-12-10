@@ -1,0 +1,373 @@
+task:
+  name: facies:f3
+  class_path: deeprock.tasks.facies.FaciesTask
+  task_type: multiclass
+  num_domains: 1
+  default_metric: miou-macro
+  fast_mode: false
+  loss: deeprock.loss.CrossEntropy
+  test_metrics:
+  - miou-macro
+  - miou-micro
+  - miou-weighted
+  - f1-macro
+  - f1-micro
+  - f1-weighted
+datamodule:
+  class_path: deeprock.datamodules.facies.FaciesDataModule
+  dataset: f3
+  partition: null
+  batch_size: 8
+  eval_batch_size: 1
+  crop_size: null
+  model_resolution: 32
+  norm: znorm
+  domain_norm: null
+  channels: 3
+  seed: 42
+  drop_last_train: true
+  num_domains: 1
+  train_subset_type: null
+  train_subset_size: null
+  train_subset_kwargs: {}
+  val_batch_size: 8
+  out_channels: 6
+  output_shape: null
+  num_train_samples: 351
+  num_val_samples: 50
+  num_test_samples: 200
+  train_batches_per_epoch: 43
+  train_input_shape:
+  - 3
+  - 256
+  - 704
+  train_label_shape:
+  - 256
+  - 704
+model:
+  class_path: deeprock.model.DeepRockModel
+  algorithm_class_path: deeprock.algorithms.rsc.RSC
+  backbone:
+    class_path: deeprock.backbones.conv_seg.ConvSegBackbone
+    params:
+      total: 120807296
+      trainable: 120807296
+  prediction_head:
+    class_path: deeprock.prediction_heads.aspp.DeepLabV3ASPP
+    params:
+      total: 4723718
+      trainable: 4723718
+  adapter: null
+  params:
+    total: 125531014
+    trainable: 125531014
+training:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 5
+  learning_rate:
+  - 0.001
+  - 0.001
+  freeze_backbone: false
+  optimizer: torch.optim.adam.Adam
+  epochs: 100
+  max_steps: null
+  val_check_interval: null
+  accelerator: gpu
+  devices: auto
+  precision: 32-true
+  seed: 2
+  debug_mode: false
+  fast_mode: false
+  enforce_interpolation: true
+  test_during_validation: true
+  batch_size_finder: false
+  batch_size_finder_kwargs: {}
+  reduce_lr_on_plateau: false
+  reduce_lr_on_plateau_kwargs: {}
+extra:
+  script: eval_conv.py
+  script_args:
+    eval_type: regular
+    prediction_head: aspp
+    random: false
+    freeze: false
+    seed: 2
+    tasks:
+    - facies:aicrowd_seamai
+    - facies:f3
+    - facies:aicrowd_seamai_augmented
+    - facies:f3_augmented
+    lr: 0.001
+    algorithm_config: rsc_fixed
+    stages: train+evaluate
+    skip_completed: true
+    skip_running: true
+    batch_size_finder: null
+    lr_plateau: null
+    progress_bar_refresh_rate: null
+    subset_type:
+    - random
+    - binary_tree
+    model: upernet-convnext-base
+  eval_type: regular
+  algorithm_config:
+    name: rsc_fixed
+    file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/algorithm_configs.yaml
+    algorithm: rsc
+    algorithm_kwargs:
+      rsc_f_drop_factor: 0.333
+      rsc_b_drop_factor: 0.333
+      warmup_epochs: 5
+    batch_size_finder: false
+    reduce_lr_on_plateau: false
+  training_options:
+    batch_size_finder: false
+    batch_size_finder_kwargs: {}
+    reduce_lr_on_plateau: false
+    reduce_lr_on_plateau_kwargs: {}
+  backbone_weights: DEFAULT:upernet-convnext-base
+environment:
+  python: 3.12.3
+  torch: 2.8.0a0+5228986c39.nv25.06
+  lightning: 2.6.6
+  cuda_available: true
+  cuda_version: '12.9'
+  gpus:
+  - NVIDIA A100-SXM4-80GB
+  variables:
+    APPTAINER_APPNAME: ''
+    APPTAINER_BIND: /tatu/unicamp_spfm,/tatu/tgml/output_FM,/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem,/tatu/unicamp_spfm,/data/tgml/output_FM
+    APPTAINER_COMMAND: exec
+    APPTAINER_CONTAINER: /tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
+    APPTAINER_ENVIRONMENT: /.singularity.d/env/91-environment.sh
+    APPTAINER_NAME: spfm+mlflow_2.sif
+    AWS_OFI_NCCL_VERSION: 1.14.0
+    BASH_ENV: /etc/bash.bashrc
+    CAL_VERSION: 0.4.4.50
+    CHROME_DESKTOP: code.desktop
+    CLUSTER: tatu
+    COCOAPI_VERSION: 2.0+nv0.8.1
+    COLORTERM: truecolor
+    CUBLASMP_VERSION: 0.4.0.789
+    CUBLAS_VERSION: 12.9.1.4
+    CUDA_ARCH_LIST: 7.5 8.0 8.6 9.0 10.0 12.0
+    CUDA_DEVICE_ORDER: PCI_BUS_ID
+    CUDA_DRIVER_VERSION: 575.57.08
+    CUDA_HOME: /usr/local/cuda
+    CUDA_MODULE_LOADING: LAZY
+    CUDA_VERSION: 12.9.1.010
+    CUDA_VISIBLE_DEVICES: '0'
+    CUDNN_FRONTEND_VERSION: 1.12.0
+    CUDNN_VERSION: 9.10.2.21
+    CUFFT_VERSION: 11.4.1.4
+    CUFILE_VERSION: 1.14.1.1
+    CURAND_VERSION: 10.3.10.19
+    CUSOLVER_VERSION: 11.7.5.82
+    CUSPARSELT_VERSION: 0.7.1.0
+    CUSPARSE_VERSION: 12.5.10.65
+    DALI_BUILD: ''
+    DALI_URL_SUFFIX: '120'
+    DALI_VERSION: 1.50.0
+    DBUS_SESSION_BUS_ADDRESS: '***'
+    DISPLAY: :7
+    EFA_VERSION: 1.38.1
+    ENV: /etc/shinit_v2
+    ENVIRONMENT: BATCH
+    FC_FONTATIONS: '1'
+    GDK_BACKEND: x11
+    GDRCOPY_VERSION: 2.4.4
+    GIT_ASKPASS: /u/gkf3/Downloads/VSCode-linux-x64/resources/app/extensions/git/dist/askpass.sh
+    GJS_DEBUG_OUTPUT: stderr
+    GJS_DEBUG_TOPICS: JS ERROR;JS LOG
+    GNOME_DESKTOP_SESSION_ID: '***'
+    GNOME_KEYRING_CONTROL: '***'
+    GNOME_TERMINAL_SCREEN: /org/gnome/Terminal/screen/bf810400_cf1a_4ce6_ad27_a33676cfd0d2
+    GNOME_TERMINAL_SERVICE: :1.168
+    GPU_DEVICE_ORDINAL: '0'
+    HOME: /u/gkf3
+    HOSTNAME: gr13b04n02
+    HPCX_VERSION: '2.23'
+    JUPYTER_PORT: '8888'
+    KMP_DUPLICATE_LIB_OK: 'True'
+    KMP_INIT_AT_FORK: 'FALSE'
+    LANG: en_US.UTF-8
+    LC_ALL: C.UTF-8
+    LD_LIBRARY_PATH: /usr/local/lib/python3.12/dist-packages/cv2/../../lib64:/usr/local/lib/python3.12/dist-packages/torch/lib:/usr/local/lib/python3.12/dist-packages/torch_tensorrt/lib:/usr/local/cuda/compat/lib:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/.singularity.d/libs
+    LIBRARY_PATH: '/usr/local/cuda/lib64/stubs:'
+    LM_LICENSE_FILE: :30100@licep04:30100@licep05:30100@licep06:30100@licep04:30100@licep05:30100@licep06
+    LOGNAME: gkf3
+    MAIL: /var/mail/gkf3
+    MASTER_PORT: '53394'
+    MLFLOW_MULTIPART_UPLOAD_CHUNK_SIZE: '524_288_000'
+    MLFLOW_TRACKING_PASSWORD: '***'
+    MLFLOW_TRACKING_URI: https://lb-aws-eks-001.petrobras.com.br/mlflow
+    MLFLOW_TRACKING_USERNAME: joao.serodio
+    MLFLOW_WORKSPACE: unicamp
+    MODEL_OPT_VERSION: 0.29.0
+    MOFED_VERSION: 5.4-rdmacore50.0
+    NCCL_VERSION: 2.27.3
+    NO_AT_BRIDGE: '1'
+    NPP_VERSION: 12.4.1.87
+    NSIGHT_COMPUTE_VERSION: 2025.2.1.3
+    NSIGHT_SYSTEMS_VERSION: 2025.3.1.90
+    NVFUSER_BUILD_VERSION: 9bf5aca
+    NVFUSER_VERSION: 9bf5aca
+    NVIDIA_BUILD_ID: '177567386'
+    NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    NVIDIA_PRODUCT_NAME: PyTorch
+    NVIDIA_PYTORCH_VERSION: '25.06'
+    NVIDIA_REQUIRE_CUDA: cuda>=9.0
+    NVIDIA_REQUIRE_JETPACK_HOST_MOUNTS: ''
+    NVIDIA_VISIBLE_DEVICES: all
+    NVJITLINK_VERSION: 12.9.86
+    NVJPEG_VERSION: 12.4.0.76
+    NVPL_LAPACK_MATH_MODE: PEDANTIC
+    NVRX_VERSION: 0.4.0
+    NVSHMEM_VERSION: 3.2.5
+    OLDPWD: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
+    OMPI_MCA_coll_hcoll_enable: '0'
+    OPAL_PREFIX: /opt/hpcx/ompi
+    OPENMPI_VERSION: 4.1.7
+    OPENUCX_VERSION: 1.19.0
+    PATH: /usr/local/go/bin:/usr/local/lib/python3.12/dist-packages/torch_tensorrt/bin:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/mpi/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/ucx/bin:/opt/amazon/efa/bin:/opt/tensorrt/bin
+    PIP_BREAK_SYSTEM_PACKAGES: '1'
+    PIP_CONSTRAINT: /etc/pip/constraint.txt
+    PIP_DEFAULT_TIMEOUT: '100'
+    PL_GLOBAL_SEED: '2'
+    PL_SEED_WORKERS: '1'
+    POLYGRAPHY_VERSION: 0.49.20
+    PROMPT_COMMAND: PS1="Apptainer> "; unset PROMPT_COMMAND
+    PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION: python
+    PS1: 'Apptainer> '
+    PWD: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
+    PYTHONIOENCODING: utf-8
+    PYTHONPATH: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
+    PYTORCH_BUILD_NUMBER: '0'
+    PYTORCH_BUILD_VERSION: 2.8.0a0+5228986
+    PYTORCH_HOME: /opt/pytorch/pytorch
+    PYTORCH_NVML_BASED_CUDA_CHECK: '1'
+    PYTORCH_VERSION: 2.8.0a0+5228986
+    QT_IM_MODULE: ibus
+    RDMACORE_VERSION: '50.0'
+    REQUESTS_CA_BUNDLE: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+    ROCR_VISIBLE_DEVICES: '0'
+    SESSION_MANAGER: '***'
+    SHELL: /bin/bash
+    SHLVL: '7'
+    SINGULARITY_BIND: /tatu/unicamp_spfm,/tatu/tgml/output_FM,/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem,/tatu/unicamp_spfm,/data/tgml/output_FM
+    SINGULARITY_CONTAINER: /tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
+    SINGULARITY_ENVIRONMENT: /.singularity.d/env/91-environment.sh
+    SINGULARITY_NAME: spfm+mlflow_2.sif
+    SLURMD_NODENAME: gr13b04n02
+    SLURM_CLUSTER_NAME: tatu
+    SLURM_CONF: /var/spool/slurm/slurmd/conf-cache/slurm.conf
+    SLURM_CPUS_ON_NODE: '24'
+    SLURM_CPUS_PER_TASK: '24'
+    SLURM_GPUS_PER_NODE: '1'
+    SLURM_GTIDS: '0'
+    SLURM_JOBID: '164902'
+    SLURM_JOB_CPUS_PER_NODE: '24'
+    SLURM_JOB_GID: '5221576'
+    SLURM_JOB_GPUS: '6'
+    SLURM_JOB_ID: '164902'
+    SLURM_JOB_NAME: DeepRock_conv
+    SLURM_JOB_NODELIST: gr13b04n02
+    SLURM_JOB_NUM_NODES: '1'
+    SLURM_JOB_PARTITION: gpu_batch
+    SLURM_JOB_QOS: normal
+    SLURM_JOB_UID: '5221576'
+    SLURM_JOB_USER: gkf3
+    SLURM_LOCALID: '0'
+    SLURM_NNODES: '1'
+    SLURM_NODEID: '0'
+    SLURM_NODELIST: gr13b04n02
+    SLURM_NODE_ALIASES: (null)
+    SLURM_NPROCS: '1'
+    SLURM_NTASKS: '1'
+    SLURM_NTASKS_PER_NODE: '1'
+    SLURM_PRIO_PROCESS: '0'
+    SLURM_PROCID: '0'
+    SLURM_SUBMIT_DIR: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
+    SLURM_SUBMIT_HOST: gr13svdi01
+    SLURM_TASKS_PER_NODE: '1'
+    SLURM_TASK_PID: '3652084'
+    SLURM_TOPOLOGY_ADDR: gr13b04n02
+    SLURM_TOPOLOGY_ADDR_PATTERN: node
+    SLURM_WORKING_CLUSTER: tatu:gr13sc01:6817:9216:109
+    SPFM_CACHE_DIR: /tatu/unicamp_spfm/.spfm_cache
+    SSH_AGENT_PID: '3466300'
+    SSH_AUTH_SOCK: '***'
+    SUDO_GID: '64500'
+    SUDO_UID: '64500'
+    SUDO_USER: apache
+    TENSORBOARD_PORT: '6006'
+    TERM: xterm-256color
+    TERM_PROGRAM: vscode
+    TERM_PROGRAM_VERSION: 1.127.0
+    TMPDIR: /tmp
+    TNS_ADMIN: /opt/wallet
+    TORCH_ALLOW_TF32_CUBLAS_OVERRIDE: '1'
+    TORCH_CUDA_ARCH_LIST: 7.5 8.0 8.6 9.0 10.0 12.0+PTX
+    TORCH_NCCL_USE_COMM_NONBLOCKING: '0'
+    TRANSFORMER_ENGINE_VERSION: '2.4'
+    TRTOSS_VERSION: ''
+    TRT_VERSION: 10.11.0.33
+    UCC_CL_BASIC_TLS: ^sharp
+    USER: gkf3
+    USER_PATH: /sbin:/bin:/usr/sbin:/usr/bin:/bin:/usr/bin:/sbin:/usr/sbin:/usr/local/bin:/usr/local/sbin
+    VGL_COMPRESS: '0'
+    VNCDESKTOP: 'TurboVNC: gr13svdi01:7 (gkf3)'
+    VSCODE_GIT_ASKPASS_EXTRA_ARGS: ''
+    VSCODE_GIT_ASKPASS_MAIN: /u/gkf3/Downloads/VSCode-linux-x64/resources/app/extensions/git/dist/askpass-main.js
+    VSCODE_GIT_ASKPASS_NODE: /u/gkf3/Downloads/VSCode-linux-x64/code
+    VSCODE_GIT_IPC_HANDLE: /tmp/vscode-git-ee97462554.sock
+    VSCODE_PYTHON_AUTOACTIVATE_GUARD: '1'
+    VTE_VERSION: '5204'
+    XDG_CURRENT_DESKTOP: GNOME
+    XDG_MENU_PREFIX: gnome-
+    XMODIFIERS: '@im=ibus'
+    _: /bin/singularity
+    _CUDA_COMPAT_PATH: /usr/local/cuda/compat
+    _CUDA_COMPAT_STATUS: System has unsupported display driver / cuda driver combination
+      (CUDA_ERROR_SYSTEM_DRIVER_MISMATCH) cuInit()=803
+run_info:
+  created_at: '2026-12-10 06:20:14'
+  command: eval_conv.py --eval regular --model upernet-convnext-base --skip-running
+    --seed 2 --prediction-head aspp --lr 1e-3 --algorithm_config rsc_fixed --tasks
+    facies:aicrowd_seamai facies:f3 facies:aicrowd_seamai_augmented facies:f3_augmented
+    --stages train+evaluate
+  hostname: gr13b04n02
+  git:
+    commit: 850c12d8580e21f6abc4b6e969bff8ecbdf88bd9
+    dirty: true
+loop:
+  max_epochs: 100
+  max_steps: null
+  train_batches_per_epoch: 43
+  val_batches:
+  - 7
+  - 200
+  total_training_steps: 4300
+  epochs_planned: 100
+  validation_every_n_epochs: 1
+  validation_every_n_steps: null
+  validations_planned: 100
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  precision: 32-true
+  devices: 1
+  world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 4300
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false

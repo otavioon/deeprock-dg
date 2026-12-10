@@ -1,0 +1,3 @@
+epoch,step,train_step/head_only,train_step/sma_count
+0,49,0.0,0.0
+0,99,0.0,0.0
