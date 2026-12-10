@@ -365,7 +365,7 @@ function vzStyles() {
   .vz-ghead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
   .vz-ghead .name { font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--ink); padding: 3px 5px; border-radius: 6px; width: 170px; font: inherit; }
   .vz-ghead .name:hover, .vz-ghead .name:focus { border-color: var(--border-strong); }
-  .vz-ghead .sample-num { width: 64px; }
+  .vz-ghead .sample-num { width: 84px; flex: none; height: 28px; }
   .vz-ghead input[type=range] { width: 160px; }
   .vz-panels { display: grid; gap: 10px; padding: 10px; align-items: start; }
   .vz-panel { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; min-width: 0; }
@@ -380,7 +380,7 @@ function vzStyles() {
   .vz-view .cross { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; display: none; }
   .vz-view .msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); font-size: 12px; text-align: center; padding: 8px; }
   .vz-foot { padding: 4px 6px; font-size: 11.5px; color: var(--ink-2); display: flex; flex-direction: column; gap: 3px; }
-  .vz-foot .readout { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 1.3em; color: var(--ink); }
+  .vz-foot .vz-readout { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 1.3em; color: var(--ink); }
   .vz-legend { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
   .vz-legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; border: 1px solid var(--border-strong); }
   .vz-legend canvas { height: 10px; width: 120px; border-radius: 2px; vertical-align: middle; }
@@ -601,7 +601,7 @@ function vzPanelNode(g, p, pi) {
   const view = el("div", { class: `vz-view${p.smooth ? "" : " pixelated"}`, style: "height:200px" },
     el("canvas"), el("div", { class: "cross" }), el("div", { class: "msg", text: "Loading…" }));
   const foot = el("div", { class: "vz-foot" },
-    el("div", { class: "readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-metrics" }),
+    el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-metrics" }),
     el("div", { class: "vz-own" }));
   node.append(head, view, foot);
   vzAttachInteraction(g, p, view);
@@ -657,7 +657,7 @@ function vzHover(g, src, ix, iy) {
     const node = document.querySelector(`[data-panel="${p.id}"]`);
     if (!node || !p._render) continue;
     const same = vzDatasetKey(p) === key;
-    const cross = node.querySelector(".cross"), out = node.querySelector(".readout");
+    const cross = node.querySelector(".cross"), out = node.querySelector(".vz-readout");
     const R = p._render;
     const inside = same && ix >= 0 && iy >= 0 && ix < R.dw && iy < R.dh;
     if (!inside) { cross.style.display = "none"; if (p === src || same) out.textContent = " "; continue; }

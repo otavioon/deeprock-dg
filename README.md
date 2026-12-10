@@ -38,6 +38,7 @@ input  ──►  backbone ──► adapter ──► prediction head ──►
 - [Training algorithms](#training-algorithms)
 - [Checking the status of experiments](#checking-the-status-of-experiments)
 - [Monitoring training metrics](#monitoring-training-metrics)
+- [Predictions and visualization](#predictions-and-visualization)
 - [Leaderboard tables (Python / CSV)](#leaderboard-tables-python--csv)
 - [`benchmark()` options](#benchmark-options)
 - [Tasks and datasets](#tasks-and-datasets)
@@ -195,7 +196,18 @@ benchmark(..., stages="evaluate")            # only evaluate existing checkpoint
 benchmark(..., skip_completed=True)          # skip stages already finished (TRAIN_DONE / EVALUATE_DONE)
 benchmark(..., subset_type="random", subset_size=100, max_steps=1000)   # few-shot
 benchmark(..., fast_mode=True)               # only the best-val checkpoint; only the main test metric (non-binary tasks)
+benchmark(..., resume=False)                 # start over instead of resuming an interrupted training
 ```
+
+**Resuming (default on):** when a run has `TRAIN_START` but no `TRAIN_DONE`
+and `checkpoints/last.ckpt` exists, training continues from it (optimizer,
+scheduler, epoch/step, checkpoint callbacks). It uses the batch size of the
+interrupted run, and the earlier rows of `train/metrics.csv` and
+`device_stats/` are kept. `run_info.yaml` records `training.resumed_from`.
+The eval scripts take `--no-resume`, and `eval_toptop.sh` takes `--resume off`.
+The data order after resuming differs from an uninterrupted run.
+Note: `--skip-running` in the submit scripts skips runs that look like they
+are still training, so interrupted runs it skips are not resumed.
 
 ### 2. Command line (jsonargparse)
 
@@ -643,6 +655,51 @@ ssh -L 8050:localhost:8050 <node>
 
 Only the Python standard library is needed. It listens on `127.0.0.1` by default.
 
+## Predictions and visualization
+
+**1. Save the test predictions** of the best runs (`analysis/best_runs.csv`,
+written by [analysis/leaderboard_pipeline.ipynb](analysis/leaderboard_pipeline.ipynb)):
+
+```bash
+python predict_best_runs.py --csv analysis/best_runs.csv --list      # show the rows
+./predict_best_runs.sh                                               # all rows, inside the container
+sbatch predict_best_runs.sh --match "deeplab.*f3"                    # one Slurm job
+./predict_best_runs.sh --submit-array                                # one Slurm array task per row
+```
+
+Each run gets `evaluate/best_val_loss/predictions/<sample_no>.npz`, with `prob`
+(C, H, W), `pred` (H, W) and `label` (H, W; -1 = ignored), in the same sample
+order for every model. Padding is removed. Each folder also has `index.csv`,
+`info.yaml`/`info.json` and `PREDICT_DONE`. The test metrics are recomputed
+while predicting, through the same `task.eval` path as `evaluate`, and
+compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
+
+**2. Visualizer tab of the monitor** (`monitor_metrics.py`): shows runs that have predictions.
+
+- **Adding panels:** the ▣ icon in a leaderboard row adds the run to the target
+  group. Shift+click also adds its ground truth; Ctrl/⌘+click also opens the tab.
+  The toolbar of the tab adds panels of any kind.
+- **Panel kinds:**
+  - *prediction*: labels, probability of a class, confidence, entropy or errors;
+  - *ground truth*;
+  - *compare A vs B*: both correct / only A / only B / both wrong, with pixel
+    counts and percentages for the sample or all samples;
+  - *multi-compare*: number of runs correct per pixel, or where all fail / all
+    are correct.
+- **Groups:** panels sit in groups. Groups can be created, renamed,
+  reordered, duplicated and collapsed. Panels can be moved (drag or ◂ ▸),
+  copied, or moved to another group. The same run can appear in several panels
+  with different views.
+- **Sample, zoom and hover:** all panels of a group with the same task/dataset
+  follow the group's sample (◀ ▶, slider, random, ←/→). Zoom (wheel), pan
+  (drag) and the hover readout are synchronized.
+- **Style:** ⚙ on a panel sets its colormaps (discrete / continuous, reversed),
+  value range, edges, comparison colors and more. These settings can be
+  applied to the whole group or to all panels.
+
+**3. VS Code viewer for `.npy`/`.npz`:** see
+[tools/npz-viewer-vscode/README.md](tools/npz-viewer-vscode/README.md).
+
 ## Leaderboard tables (Python / CSV)
 
 The monitor's leaderboard is also available outside the browser. It follows
@@ -859,6 +916,9 @@ test_registry_models.py, test_registry_models.sh  # smoke test of the registry m
 algorithm_configs.yaml       # named algorithm configs
 sizes.yaml                   # few-shot subset sizes per task
 check_status.py, check_status*.sh             # experiment status tables
+predict_best_runs.py, predict_best_runs.sh    # save test predictions of analysis/best_runs.csv
+monitor_metrics.py/.html, monitor_visualizer.js # training monitor, leaderboard, prediction visualizer
+tools/npz-viewer-vscode/     # VS Code extension to view .npy/.npz predictions
 test_deeprock.py, test_deeprock*.sh           # quick local tests
 tasks/                       # dataset download/processing scripts and example notebooks
 ```

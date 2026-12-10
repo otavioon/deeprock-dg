@@ -9,6 +9,7 @@ import lightning as L
 import torch
 from lightning.pytorch.callbacks import BatchSizeFinder, Callback
 from lightning.pytorch.loggers import CSVLogger
+from deeprock.loggers import AppendingCSVLogger
 
 _MB = 1024**2
 
@@ -48,7 +49,9 @@ class DeviceStatsCSVMonitor(Callback):
         max_interval_s: Optional[float] = 30.0,
         cpu_stats: Optional[bool] = None,
         all_stats: bool = False,
+        append: bool = False,
     ):
+        """append: keep the rows of an existing metrics.csv (resumed training)."""
         if every_n_steps < 1:
             raise ValueError("every_n_steps must be >= 1")
         if max_interval_s is not None and max_interval_s <= 0:
@@ -57,6 +60,7 @@ class DeviceStatsCSVMonitor(Callback):
         self.name = name
         self.version = version
         self.every_n_steps = every_n_steps
+        self.append = append
         self.max_interval_s = max_interval_s
         self.cpu_stats = cpu_stats
         self.all_stats = all_stats
@@ -68,7 +72,9 @@ class DeviceStatsCSVMonitor(Callback):
     # ------------------------------------------------------------------ #
     def setup(self, trainer: "L.Trainer", pl_module: "L.LightningModule", stage: str) -> None:
         if stage == "fit" and trainer.is_global_zero and self._logger is None:
-            self._logger = CSVLogger(
+            # resumed training: keep the rows of the previous attempt
+            logger_cls = AppendingCSVLogger if self.append else CSVLogger
+            self._logger = logger_cls(
                 save_dir=self.save_dir, name=self.name, version=self.version
             )
             self._start = time.time()

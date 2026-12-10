@@ -174,6 +174,13 @@ def build_parser(spec: EvalSpec) -> argparse.ArgumentParser:
         "during training looks the same and is skipped too). Default: off",
     )
     parser.add_argument(
+        "--resume",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Resume an interrupted training (TRAIN_START, no TRAIN_DONE) from its "
+        "checkpoints/last.ckpt instead of starting over (default: on; --no-resume to restart)",
+    )
+    parser.add_argument(
         "--batch-size-finder",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -339,6 +346,7 @@ def run(spec: EvalSpec, script: str, argv: Optional[List[str]] = None) -> List[D
                 execution_id=args.seed,
                 skip_completed=args.skip_completed,
                 skip_running=args.skip_running,
+                resume=args.resume,
                 stages=args.stages,
                 bsds_path=BSDS_PATH,
                 **options,

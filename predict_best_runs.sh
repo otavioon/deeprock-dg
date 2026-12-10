@@ -20,7 +20,7 @@
 #
 # Every other option goes to predict_best_runs.py (python predict_best_runs.py --help):
 #   --csv, --logs-dir, --data-dir, --ckpt best_val|best_train|last, --out-name, --dtype,
-#   --batch-size, --rows, --match, --no-skip-done, --list
+#   --rows, --match, --no-skip-done, --list
 # Output: <run_dir>/evaluate/best_val_loss/predictions/<sample_no>.npz (+ index.csv, info.yaml, PREDICT_DONE)
 #
 # Environment overrides: SIF (container image), REPO (repository), BINDS (bind paths),
@@ -60,6 +60,6 @@ NV=""
 command -v nvidia-smi >/dev/null 2>&1 && NV="--nv"
 
 CMD=($CONTAINER exec $NV $BINDS --env PYTHONPATH="$REPO" "$SIF"
-     python -u predict_best_runs.py --num-workers "${SLURM_CPUS_PER_TASK:-8}" "$@" "${EXTRA[@]}")
+     python -u predict_best_runs.py "$@" "${EXTRA[@]}")
 echo "Running command: ${CMD[*]}"
 "${CMD[@]}"

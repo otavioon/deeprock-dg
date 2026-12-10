@@ -30,6 +30,7 @@ BSF="config"        # batch size finder: config (from algorithm_configs.yaml) | 
 PLATEAU="config"    # ReduceLROnPlateau:  config | on | off
 TASKS_OVERRIDE=""
 SKIP_RUNNING="off"  # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
+RESUME="on"         # on: resume an interrupted training from checkpoints/last.ckpt; off: start over
 
 # Tasks to run, for every backbone (empty = script default: task_images in eval_<backbone>.py).
 # Overridden by --tasks.
@@ -69,6 +70,8 @@ Options:
   --lr-plateau config|on|off         ReduceLROnPlateau on val_loss (default: config)
   --skip-running [on|off]   Skip runs (task, seed) that are training: TRAIN_START and no TRAIN_DONE
                             (runs that crashed during training look the same and are skipped too) (default: off)
+  --resume on|off           Resume an interrupted training (TRAIN_START, no TRAIN_DONE) from
+                            checkpoints/last.ckpt (default: on; off: train from scratch)
   --tasks "T1 T2"           Tasks to run (default: TASKS at the top of this file)
   -h, --help                Show this help
 USAGE
@@ -90,6 +93,7 @@ while [[ $# -gt 0 ]]; do
         --batch-size-finder) BSF="$2"; shift 2 ;;
         --lr-plateau) PLATEAU="$2"; shift 2 ;;
         --tasks) TASKS_OVERRIDE="$2"; shift 2 ;;
+        --resume) RESUME="$2"; shift 2 ;;
         --skip-running)
             if [[ "$2" == "on" || "$2" == "off" ]]; then SKIP_RUNNING="$2"; shift 2; else SKIP_RUNNING="on"; shift; fi ;;
         -h|--help) usage 0 ;;
@@ -203,6 +207,7 @@ fi
 [[ "$PLATEAU" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --lr-plateau"
 [[ "$PLATEAU" == "off" ]] && EXTRA_ARGS="$EXTRA_ARGS --no-lr-plateau"
 [[ "$SKIP_RUNNING" == "on" ]] && EXTRA_ARGS="$EXTRA_ARGS --skip-running"
+case "$RESUME" in on) ;; off) EXTRA_ARGS="$EXTRA_ARGS --no-resume" ;; *) echo "Error: --resume must be on or off"; exit 1 ;; esac
 
 TASKS_ARG=""
 if [[ ${#TASKS[@]} -gt 0 ]]; then
@@ -221,6 +226,7 @@ echo "STAGES=$STAGES"
 echo "BATCH_SIZE_FINDER=$BSF"
 echo "LR_PLATEAU=$PLATEAU"
 echo "SKIP_RUNNING=$SKIP_RUNNING"
+echo "RESUME=$RESUME"
 echo "TASKS=${TASKS[*]:-(script default)}"
 echo "SCRIPT=$SCRIPT $EXTRA_ARGS"
 

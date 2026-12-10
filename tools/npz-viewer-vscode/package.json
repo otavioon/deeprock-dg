@@ -1,0 +1,38 @@
+{
+  "name": "deeprock-npz-viewer",
+  "displayName": "DeepRock NPY/NPZ Prediction Viewer",
+  "description": "View .npy/.npz arrays as images: segmentation predictions, probabilities, labels, errors; colormaps, zoom, multiple synced panels.",
+  "version": "0.1.0",
+  "publisher": "deeprock",
+  "license": "MIT",
+  "private": true,
+  "engines": { "vscode": "^1.74.0" },
+  "categories": ["Visualization", "Data Science"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "deeprock.npzViewer",
+        "displayName": "NPY/NPZ Viewer",
+        "selector": [
+          { "filenamePattern": "*.npz" },
+          { "filenamePattern": "*.npy" }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      { "command": "deeprock.npzViewer.open", "title": "Open with NPY/NPZ Viewer", "category": "DeepRock" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "deeprock.npzViewer.open", "when": "resourceExtname == .npz || resourceExtname == .npy", "group": "navigation" }
+      ]
+    }
+  }
+}

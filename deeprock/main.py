@@ -180,6 +180,32 @@ def locate_checkpoints(ckpt_dir: Path):
     return best_val_ckpt, best_train_ckpt, last_ckpt
 
 
+def resume_point(ckpt_dir: Path, run_info_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """Where an interrupted training can resume: {"ckpt", "epoch",
+    "global_step", "batch_size"} from `<ckpt_dir>/last.ckpt` (full checkpoint,
+    saved at every validation / epoch end), or None if there is none or it
+    cannot be read (e.g. killed while writing it). batch_size: the training
+    batch size of the interrupted attempt (run_info.yaml), if known."""
+    _, _, last = locate_checkpoints(Path(ckpt_dir)) if Path(ckpt_dir).is_dir() else (None, None, None)
+    if last is None:
+        return None
+    try:
+        ckpt = torch.load(last, map_location="cpu", weights_only=False, mmap=True)
+        point = {"ckpt": str(last), "epoch": int(ckpt["epoch"]), "global_step": int(ckpt["global_step"])}
+        del ckpt
+    except Exception as e:
+        print(f"WARNING: cannot resume from {last} ({e!r}); training from scratch")
+        return None
+    try:
+        import yaml
+
+        info = yaml.safe_load(Path(run_info_path).read_text()) if run_info_path and Path(run_info_path).exists() else {}
+        point["batch_size"] = int(((info or {}).get("datamodule") or {}).get("batch_size") or 0) or None
+    except Exception:
+        point["batch_size"] = None
+    return point
+
+
 def benchmark(
     backbone: nn.Module,
     task: str,
@@ -229,11 +255,22 @@ def benchmark(
     batch_size_finder_kwargs: Optional[Dict[str, Any]] = None,
     reduce_lr_on_plateau: bool = False,
     reduce_lr_on_plateau_kwargs: Optional[Dict[str, Any]] = None,
+    resume: bool = True,
 ):
     """Train and/or evaluate `backbone` (+ prediction head) on a DeepRock task.
 
     Parameters
     ----------
+    resume : bool, default True
+        Resume an interrupted training from its `checkpoints/last.ckpt`
+        (full state: weights, optimizer, epoch/step, callbacks such as the
+        best-val/best-train checkpoints and ReduceLROnPlateau) instead of
+        starting over. Only when the run's training started (TRAIN_START)
+        and did not finish (no TRAIN_DONE) and last.ckpt can be read; a
+        training re-run after TRAIN_DONE (skip_completed=False) still starts
+        from scratch. The resumed run keeps the previous attempt's training
+        batch size (run_info.yaml; the batch size finder is not run again)
+        and the rows of train/metrics.csv logged up to the checkpoint.
     skip_completed : bool, default False
         Skip the stages already completed (TRAIN_DONE / EVALUATE_DONE).
     skip_running : bool, default False
@@ -458,6 +495,9 @@ def benchmark(
         evaluate_done_file = logs_dir / str(execution_id) / "EVALUATE_DONE"
 
         if stages in ["train", "train+evaluate"]:
+            resume_from = None
+            if resume and train_start_file.exists() and not train_done_file.exists():
+                resume_from = resume_point(ckpt_dir, run_dir / "run_info.yaml")
             if train_done_file.exists() and skip_completed:
                 print(
                     f"Training already completed for execution_id {execution_id}. Skipping training..."
@@ -476,6 +516,18 @@ def benchmark(
                 )  # Remove the EVALUATE_DONE file to allow re-running evaluation
                 with mark_done(train_start_file):
                     pass # Log execution start
+
+                if resume_from is not None:
+                    print(
+                        f"Resuming training from {resume_from['ckpt']} "
+                        f"(epoch {resume_from['epoch']}, global step {resume_from['global_step']})"
+                    )
+                    if resume_from.get("batch_size"):
+                        # same batch size as the interrupted attempt (steps/epoch, LR schedule)
+                        deeprock_task.datamodule.batch_size = resume_from["batch_size"]
+                        print(f"\tbatch size of the previous attempt: {resume_from['batch_size']} (batch size finder not run)")
+                elif resume:
+                    print("Training from scratch (nothing to resume: no interrupted training with a readable last.ckpt)")
 
                 write_run_info(
                     run_dir / "run_info.yaml",
@@ -506,6 +558,8 @@ def benchmark(
                         batch_size_finder_kwargs=batch_size_finder_kwargs or {},
                         reduce_lr_on_plateau=reduce_lr_on_plateau,
                         reduce_lr_on_plateau_kwargs=reduce_lr_on_plateau_kwargs or {},
+                        resume=resume,
+                        resumed_from=resume_from,
                     ),
                     extra=run_metadata,
                 )
@@ -526,11 +580,12 @@ def benchmark(
                         ckpt_dir=ckpt_dir,
                         fast_mode=fast_mode,
                         device_stats_every_n_steps=device_stats_every_n_steps,
-                        batch_size_finder=batch_size_finder,
+                        batch_size_finder=batch_size_finder and resume_from is None,
                         batch_size_finder_kwargs=batch_size_finder_kwargs,
                         reduce_lr_on_plateau=reduce_lr_on_plateau,
                         reduce_lr_on_plateau_kwargs=reduce_lr_on_plateau_kwargs,
                         run_info_path=run_dir / "run_info.yaml",
+                        resume_from=resume_from,
                     )
                     # Values only known after training (batch size found, LR reductions)
                     update_run_info(run_dir / "run_info.yaml", train_summary)
@@ -583,6 +638,7 @@ def train(
     reduce_lr_on_plateau=False,
     reduce_lr_on_plateau_kwargs=None,
     run_info_path=None,
+    resume_from=None,
 ):
     """Fit the model. `run_info_path` gets the resolved batch size and batch
     counts as soon as training starts. Returns a summary (batch size finder,
@@ -591,7 +647,11 @@ def train(
 
     # One row per epoch: train, val and val_test (test during validation)
     # metrics of the same epoch share a line in train/metrics.csv
-    CSVlogger = MergingCSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
+    CSVlogger = MergingCSVLogger(
+        save_dir=logs_dir, name=str(execution_id), version="train",
+        # resumed: keep the rows logged up to the checkpoint
+        keep_rows_before_step=resume_from["global_step"] if resume_from else None,
+    )
     checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
         checkpointing_callbacks(ckpt_dir)
     )
@@ -625,6 +685,7 @@ def train(
                 name=str(execution_id),
                 version="device_stats",
                 every_n_steps=device_stats_every_n_steps,
+                append=resume_from is not None,
             )
         )
     if progress_bar_refresh_rate is not None:
@@ -669,8 +730,8 @@ def train(
         # after the batch size finder (which runs at on_fit_start)
         trainer.callbacks.append(RunInfoUpdater(run_info_path, batch_size_finder=bsf_cb))
 
-    # Train + Val
-    trainer.fit(model, datamodule)
+    # Train + Val (resumed: from last.ckpt)
+    trainer.fit(model, datamodule, ckpt_path=resume_from["ckpt"] if resume_from else None)
 
     if bsf_cb is not None:
         summary["batch_size_finder"] = bsf_cb.result
@@ -678,6 +739,8 @@ def train(
         "train": getattr(datamodule, "batch_size", None),
         "eval": getattr(datamodule, "eval_batch_size", None),
     }
+    if resume_from is not None:
+        summary["resumed_from"] = resume_from
     summary["training_progress"] = {
         "epochs_completed": trainer.current_epoch,
         "global_step": trainer.global_step,
