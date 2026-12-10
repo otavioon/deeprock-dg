@@ -83,8 +83,10 @@ const vzRgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 // ======================================================================
 const VZ_KEY = "deeprock-viz-v1";
 const VZ_STYLE_KEYS = ["discrete", "discreteReverse", "continuous", "continuousReverse", "vmin", "vmax", "smooth",
-                       "edges", "edgeColor", "ignoreColor", "opacity", "transpose", "colors", "multiMode", "legend"];
-const vz = { groups: [], seq: 1, target: null, filter: "", info: {}, cache: new Map(), loading: new Map(), shown: false };
+                       "edges", "edgeColor", "ignoreColor", "opacity", "transpose", "colors", "multiMode", "legend",
+                       "seisCmap", "seisReverse", "seisClip", "seisSym", "underlay", "overlayAlpha"];
+const vz = { groups: [], seq: 1, target: null, info: {}, cache: new Map(), loading: new Map(), shown: false,
+             pick: { q: "", facets: {}, sort: "name" }, sel: { a: "", b: "", n: [] } };
 
 function vzNewPanel(kind, items, extra = {}) {
   return {
@@ -94,6 +96,8 @@ function vzNewPanel(kind, items, extra = {}) {
     vmin: null, vmax: null, smooth: false, edges: false, edgeColor: "#ffffff", ignoreColor: "#202020",
     opacity: 1, transpose: false, legend: true, multiMode: "count",
     colors: { both: "#4daf4a", onlyA: "#377eb8", onlyB: "#ff7f00", none: "#e41a1c" },
+    // seismic (original input, `image` of the .npz): own panel kind, or under any panel
+    seisCmap: "gray", seisReverse: false, seisClip: 99, seisSym: "auto", underlay: false, overlayAlpha: 0.5,
     ...extra,
   };
 }
@@ -105,14 +109,16 @@ function vzLoad() {
   try {
     const saved = JSON.parse(localStorage.getItem(VZ_KEY) || "null");
     if (saved && Array.isArray(saved.groups)) {
-      vz.groups = saved.groups; vz.target = saved.target ?? null; vz.filter = saved.filter || "";
+      vz.groups = saved.groups; vz.target = saved.target ?? null;
+      if (saved.pick) vz.pick = { q: "", facets: {}, sort: "name", ...saved.pick };
+      if (saved.sel) vz.sel = { a: "", b: "", n: [], ...saved.sel };
       vz.seq = 1 + Math.max(0, ...vz.groups.flatMap(g => [g.id, ...g.panels.map(p => p.id)]));
       for (const g of vz.groups) for (const p of g.panels) for (const k of Object.keys(vzNewPanel("run", []))) if (!(k in p)) p[k] = vzNewPanel(p.kind, [])[k];
     }
   } catch (e) { /* storage unavailable */ }
 }
 function vzSave() {
-  try { localStorage.setItem(VZ_KEY, JSON.stringify({ groups: vz.groups, target: vz.target, filter: vz.filter })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(VZ_KEY, JSON.stringify({ groups: vz.groups, target: vz.target, pick: vz.pick, sel: vz.sel })); } catch (e) { /* ignore */ }
 }
 const vzGroupOf = panel => vz.groups.find(g => g.panels.includes(panel));
 function vzTargetGroup() {
@@ -153,6 +159,7 @@ function vzPanelTitle(panel) {
   if (panel.title) return panel.title;
   const names = panel.items.map(it => vzRunLabel(it.run));
   if (panel.kind === "gt") return `Ground truth · ${vzDatasetKey(panel)}`;
+  if (panel.kind === "seismic") return `Seismic · ${vzDatasetKey(panel)}`;
   if (panel.kind === "compare") return `A: ${names[0] || "?"}  vs  B: ${names[1] || "?"}`;
   if (panel.kind === "multi") return `${panel.items.length} runs: correct count`;
   return names[0] || "?";
@@ -164,9 +171,11 @@ function vzPanelTitle(panel) {
 async function vzEnsureInfo(items) {
   const missing = [...new Set(items.map(vzItemKey))].filter(k => !vz.info[k]);
   if (!missing.length) return;
-  const q = missing.map(k => `item=${encodeURIComponent(k)}`).join("&");
-  const res = await api(`api/pred_info?${q}`);
-  Object.assign(vz.info, res.items || {});
+  for (let i = 0; i < missing.length; i += 40) {
+    const q = missing.slice(i, i + 40).map(k => `item=${encodeURIComponent(k)}`).join("&");
+    const res = await api(`api/pred_info?${q}`);
+    Object.assign(vz.info, res.items || {});
+  }
 }
 function vzF16(h) {
   const s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
@@ -219,9 +228,32 @@ async function vzSample(item, sample, arrays) {
 }
 // arrays a panel needs
 function vzNeeds(panel) {
-  if (panel.kind === "gt") return ["label"];
-  if (panel.kind === "run" && ["prob", "confidence", "entropy"].includes(panel.view)) return ["prob", "label"];
-  return ["pred", "label"];
+  let a;
+  if (panel.kind === "gt") a = ["label"];
+  else if (panel.kind === "seismic") a = ["image", "label"];
+  else if (panel.kind === "run" && ["prob", "confidence", "entropy"].includes(panel.view)) a = ["prob", "label"];
+  else a = ["pred", "label"];
+  if (panel.underlay && !a.includes("image")) a.push("image");
+  return a;
+}
+const VZ_NO_IMAGE = "No `image` (original input) in these predictions: run predict_best_runs.py --add-images";
+// seismic amplitudes -> RGB with a percentile clip (symmetric around 0 for signed data)
+function vzSeismicRGB(img, p) {
+  const n = img.length, step = Math.max(1, Math.floor(n / 50000)), smp = [];
+  let mn = Infinity;
+  for (let i = 0; i < n; i += step) { const v = img[i]; if (Number.isFinite(v)) { smp.push(v); if (v < mn) mn = v; } }
+  const clip = Math.max(50, Math.min(100, +p.seisClip || 99)) / 100;
+  const sym = p.seisSym === "on" || (p.seisSym !== "off" && mn < 0);
+  const q = (arr, t) => arr.length ? arr[Math.min(arr.length - 1, Math.max(0, Math.round(t * (arr.length - 1))))] : 0;
+  let lo, hi;
+  if (sym) { const a = smp.map(Math.abs).sort((x, y) => x - y); hi = q(a, clip) || 1; lo = -hi; }
+  else { smp.sort((x, y) => x - y); lo = q(smp, 1 - clip); hi = q(smp, clip); if (hi <= lo) hi = lo + 1; }
+  const lut = vzLut(p.seisCmap || "gray", p.seisReverse), rgb = new Uint8ClampedArray(n * 3), span = hi - lo;
+  for (let i = 0; i < n; i++) {
+    const v = img[i], k = Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(((v - lo) / span) * 255))) * 3 : 0;
+    rgb[i * 3] = lut[k]; rgb[i * 3 + 1] = lut[k + 1]; rgb[i * 3 + 2] = lut[k + 2];
+  }
+  return { rgb, lut, lo, hi };
 }
 function vzSampleOf(panel, group) {
   return panel.follow && vzDatasetKey(panel) === vzGroupKey(group) ? group.sample : panel.sample;
@@ -244,7 +276,8 @@ function vzNumClasses(panel) {
 // ======================================================================
 // valid = label >= 0; correct = pred == label (binary: pred in {0,1} vs label)
 function vzRender(panel, data) {
-  const L = data[0].label, H = (L || data[0].pred || data[0].prob).shape.slice(-2)[0], W = (L || data[0].pred || data[0].prob).shape.slice(-1)[0];
+  const ref = data[0].label || data[0].pred || data[0].prob || data[0].image;
+  const L = data[0].label, H = ref.shape.slice(-2)[0], W = ref.shape.slice(-1)[0];
   const n = H * W, rgba = new Uint8ClampedArray(n * 4), label = L ? L.data : null;
   const ign = vzHex(panel.ignoreColor || "#202020");
   const alpha = Math.round(255 * (panel.opacity ?? 1));
@@ -252,7 +285,13 @@ function vzRender(panel, data) {
   const put = (i, c) => { rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = alpha; };
   const C = vzNumClasses(panel) || 0;
   let legend = null;
-  if (panel.kind === "gt" || (panel.kind === "run" && panel.view === "label")) {
+  const img = data[0].image && data[0].image.data.length === n ? data[0].image.data : null;
+  if (panel.kind === "seismic") {
+    if (!img) throw new Error(data[0].image ? "image and label shapes differ" : VZ_NO_IMAGE);
+    const s = vzSeismicRGB(img, panel);
+    for (let i = 0; i < n; i++) { rgba[i * 4] = s.rgb[i * 3]; rgba[i * 4 + 1] = s.rgb[i * 3 + 1]; rgba[i * 4 + 2] = s.rgb[i * 3 + 2]; rgba[i * 4 + 3] = 255; }
+    legend = { type: "continuous", lut: s.lut, lo: s.lo, hi: s.hi, name: "amplitude" };
+  } else if (panel.kind === "gt" || (panel.kind === "run" && panel.view === "label")) {
     const arr = panel.kind === "gt" ? label : data[0].pred.data;
     let maxc = C ? C - 1 : 0;
     if (!C) for (let i = 0; i < n; i++) if (arr[i] > maxc) maxc = arr[i];
@@ -321,6 +360,17 @@ function vzRender(panel, data) {
     }
     stats.multi = counts;
     legend = { type: "discrete", colors: cols, labels: cols.map((_, k) => `${k}/${N}`) };
+  }
+  if (panel.underlay && panel.kind !== "seismic") {   // colors over the seismic (ignored pixels: seismic only)
+    if (!img) stats.underlay = data[0].image ? "seismic: image and label shapes differ" : VZ_NO_IMAGE;
+    else {
+      const s = vzSeismicRGB(img, panel), a = Math.max(0, Math.min(1, panel.overlayAlpha ?? 0.5));
+      for (let i = 0; i < n; i++) {
+        const w = label && label[i] < 0 ? 0 : a;
+        for (let c = 0; c < 3; c++) rgba[i * 4 + c] = rgba[i * 4 + c] * w + s.rgb[i * 3 + c] * (1 - w);
+        rgba[i * 4 + 3] = 255;
+      }
+    }
   }
   if (panel.edges && label) {   // ground-truth boundaries
     const e = vzHex(panel.edgeColor || "#ffffff");
@@ -392,6 +442,25 @@ function vzStyles() {
   .vz-pop .row2 { display: grid; grid-template-columns: 110px 1fr; gap: 6px; align-items: center; }
   .vz-pop .acts { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
   .vz-pop h4 { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
+  .vz-test { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .vz-pickbtn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 220px; flex: 1; cursor: pointer; }
+  .vz-pickbtn.empty { color: var(--ink-3); }
+  .vz-pop .vz-pickbtn { min-width: 0; width: 100%; }
+  .vz-pick { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow);
+             padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .vz-pick .input { flex: 1; }
+  .vz-pick .facets { display: flex; flex-wrap: wrap; gap: 4px; }
+  .vz-pick .facets .select { height: 26px; font-size: 12px; max-width: 200px; }
+  .vz-pick .facets .select.on { border-color: var(--accent); background: var(--accent-wash); }
+  .vz-pick .list { overflow: auto; min-height: 60px; flex: 1; border: 1px solid var(--border); border-radius: 6px; }
+  .vz-pick .opt { display: grid; grid-template-columns: 18px 1fr auto 64px; gap: 6px; align-items: center; padding: 3px 8px; cursor: pointer; }
+  .vz-pick .opt:hover, .vz-pick .opt.hi { background: var(--accent-wash); }
+  .vz-pick .opt.on .lbl { font-weight: 600; }
+  .vz-pick .opt .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vz-pick .opt .tag { color: var(--ink-3); font-size: 11px; }
+  .vz-pick .opt .met { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .vz-pick .pfoot { display: flex; gap: 6px; align-items: center; }
+  .vz-pick .pfoot:empty { display: none; }
   .viz-btn { border: 0; background: transparent; cursor: pointer; padding: 0 3px; color: var(--accent); font-size: 13px; line-height: 1; }
   .viz-btn:hover { color: var(--ink); }
   .viz-btn.added { color: var(--good); }
@@ -413,64 +482,225 @@ function vzRunsChanged() {
   if (state.screen === "viz") vzRenderScreen();
 }
 
-function vzOptionsFor(filterText) {
-  let re = null;
-  try { re = filterText ? new RegExp(filterText.replace(/\*/g, ".*"), "i") : null; } catch (e) { re = null; }
-  const out = [];
+// ---------------------------------------------------------------------- //
+// Config picker: searchable, faceted dropdown (single or multiple choice)
+// ---------------------------------------------------------------------- //
+const VZ_FACETS = [["dataset", "Dataset"], ["model", "Model"], ["head", "Head"], ["pretrain", "Pretrain"],
+                   ["scenario", "Scenario"], ["algo", "Algorithm"], ["args", "Args"], ["run_no", "Run no"], ["pred", "Predictions"],
+                   ["root", "Log folder"]];
+const vzParseKey = v => { const i = v.lastIndexOf("|"); return { run: v.slice(0, i), pred: v.slice(i + 1) }; };
+function vzOptionRows() {
+  const rows = [];
   for (const r of vzRuns()) for (const pred of r.predictions) {
-    if (re && !re.test(r.name)) continue;
-    out.push({ value: `${r.id}|${pred}`, label: `${vzRunLabel(r.id)}  [${pred}]`, title: `${r.id} (${pred})` });
+    const p = vzParsed(r.id), name = r.name || r.id;
+    const root = r.id.endsWith(name) ? r.id.slice(0, r.id.length - name.length).replace(/\/+$/, "") : "";
+    rows.push({
+      value: `${r.id}|${pred}`, name: r.name || r.id, label: vzRunLabel(r.id),
+      f: { dataset: `${p.task || "?"}/${p.dataset || "?"}`, model: p.model || "", head: p.head || "", pretrain: p.pretrain || "",
+           scenario: p.scenario || "", algo: p.algo || "", args: p.args || "", run_no: p.run_no != null ? String(p.run_no) : "", pred,
+           root: root.split("/").pop() || root },
+    });
   }
-  return out.sort((a, b) => a.label.localeCompare(b.label));
+  // same label in several log folders: show the folder
+  const n = {};
+  for (const r of rows) n[r.label] = (n[r.label] || 0) + 1;
+  for (const r of rows) r.dup = n[r.label] > 1;
+  return rows;
+}
+// main test metric of a run's predictions (whole test set): {name, value}
+function vzMainMetric(key) {
+  const inf = vz.info[key];
+  if (!inf || !inf.metrics) return null;
+  const names = Object.keys(inf.metrics);
+  const k = names.includes(inf.main_metric) ? inf.main_metric : names.find(m => m !== "test_loss");
+  return k ? { name: k, value: inf.metrics[k] } : null;
+}
+// every whitespace-separated token must match (regex, * wildcard, or plain text)
+function vzQueryTest(q) {
+  const toks = (q || "").trim().split(/\s+/).filter(Boolean).map(t => {
+    let re = null;
+    try { re = new RegExp(t.replace(/\*/g, ".*").replace(/\?/g, "."), "i"); } catch (e) { re = null; }
+    const low = t.toLowerCase();
+    return s => (re ? re.test(s) : false) || s.toLowerCase().includes(low);
+  });
+  return text => toks.every(f => f(text));
+}
+function vzFilterRows(rows, skipFacet = null) {
+  const test = vzQueryTest(vz.pick.q);
+  return rows.filter(r => test(`${r.name} ${r.label} ${r.f.pred} ${r.f.root}`) &&
+    Object.entries(vz.pick.facets).every(([k, v]) => k === skipFacet || !v || r.f[k] === v));
+}
+let vzPickOpen = null;
+function vzClosePick() {
+  if (!vzPickOpen) return;
+  vzPickOpen.drop.remove(); document.removeEventListener("pointerdown", vzPickOpen.outside, true);
+  const cb = vzPickOpen.onClose; vzPickOpen = null; cb && cb();
+}
+// {node, value, values}; onChange(value | values)
+function vzPicker({ multiple = false, value = "", values = [], placeholder = "Choose a config…", onChange = () => {} }) {
+  const st = { value, values: [...values] };
+  const btn = el("button", { class: "vz-pickbtn select", type: "button", "aria-haspopup": "listbox" });
+  const label = () => {
+    const rows = vzOptionRows(), byV = Object.fromEntries(rows.map(r => [r.value, r]));
+    const name = v => byV[v] ? `${byV[v].label}${byV[v].dup ? ` (${byV[v].f.root})` : ""}${byV[v].f.pred !== "best_val_loss" ? ` [${byV[v].f.pred}]` : ""}` : v ? `${v} (missing)` : "";
+    if (!multiple) { btn.textContent = st.value ? name(st.value) : placeholder; btn.title = st.value || ""; }
+    else { btn.textContent = st.values.length ? `${st.values.length} selected: ${st.values.map(name).join(", ")}` : "Choose 2 or more configs…"; btn.title = st.values.join("\n"); }
+    btn.classList.toggle("empty", multiple ? !st.values.length : !st.value);
+  };
+  label();
+  btn.addEventListener("click", () => {
+    if (vzPickOpen && vzPickOpen.btn === btn) { vzClosePick(); return; }
+    vzClosePick(); open();
+  });
+  function open() {
+    const drop = el("div", { class: "vz-pick", role: "dialog" });
+    const q = el("input", { class: "input", placeholder: "Search: words / regex / * (all must match)", value: vz.pick.q });
+    const sort = el("select", { class: "select", title: "Order" },
+      ...[["name", "name"], ["metric-desc", "test metric ↓"], ["metric-asc", "test metric ↑"]].map(([v, t]) => el("option", { value: v, text: t })));
+    sort.value = vz.pick.sort;
+    const count = el("span", { class: "vz-note" });
+    const facets = el("div", { class: "facets" }), list = el("div", { class: "list", role: "listbox" });
+    const foot = el("div", { class: "pfoot" });
+    let hi = 0, shown = [];
+    const fmt = v => v == null ? "" : (+v).toFixed(4);
+    const renderFacets = () => {
+      const rows = vzOptionRows();
+      facets.replaceChildren();
+      for (const [k, title] of VZ_FACETS) {
+        const all = new Set(rows.map(r => r.f[k]));
+        if (all.size < 2 && !vz.pick.facets[k]) continue;
+        const counts = {};
+        for (const r of vzFilterRows(rows, k)) counts[r.f[k]] = (counts[r.f[k]] || 0) + 1;
+        const sel = el("select", { class: "select" + (vz.pick.facets[k] ? " on" : ""), title },
+          el("option", { value: "", text: `${title}: all` }),
+          ...[...all].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(v => el("option", { value: v, text: `${v || "–"} (${counts[v] || 0})` })));
+        sel.value = vz.pick.facets[k] || "";
+        sel.addEventListener("change", () => { vz.pick.facets = { ...vz.pick.facets, [k]: sel.value }; vzSave(); renderFacets(); renderList(); });
+        facets.append(sel);
+      }
+      if (Object.values(vz.pick.facets).some(Boolean) || vz.pick.q) {
+        const c = el("button", { class: "btn ghost", type: "button", text: "Clear filters" });
+        c.addEventListener("click", () => { vz.pick.facets = {}; vz.pick.q = ""; q.value = ""; vzSave(); renderFacets(); renderList(); });
+        facets.append(c);
+      }
+    };
+    const choose = v => {
+      if (multiple) {
+        st.values = st.values.includes(v) ? st.values.filter(x => x !== v) : [...st.values, v];
+        label(); renderList(); renderFoot();
+      } else { st.value = v; label(); vzClosePick(); onChange(v); }
+    };
+    const renderList = () => {
+      shown = vzFilterRows(vzOptionRows());
+      const m = r => vzMainMetric(r.value)?.value ?? null;
+      if (vz.pick.sort === "name") shown.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+      else { const d = vz.pick.sort === "metric-desc" ? -1 : 1; shown.sort((a, b) => (m(a) == null) - (m(b) == null) || d * ((m(a) ?? 0) - (m(b) ?? 0))); }
+      hi = Math.max(0, Math.min(hi, shown.length - 1));
+      count.textContent = `${shown.length} / ${vzOptionRows().length}`;
+      list.replaceChildren(...shown.map((r, i) => {
+        const on = multiple ? st.values.includes(r.value) : st.value === r.value;
+        const mm = vzMainMetric(r.value);
+        const row = el("div", { class: `opt${on ? " on" : ""}${i === hi ? " hi" : ""}`, role: "option", "aria-selected": on ? "true" : "false", title: `${r.name} [${r.f.pred}]` },
+          el("span", { class: "mark", text: multiple ? (on ? "☑" : "☐") : (on ? "●" : "○") }),
+          el("span", { class: "lbl", text: r.label }),
+          el("span", { class: "tag", text: [r.dup ? r.f.root : "", r.f.pred === "best_val_loss" ? "" : r.f.pred].filter(Boolean).join(" · ") }),
+          el("span", { class: "met", title: mm ? `${mm.name} (whole test set)` : "test metric: not loaded / unknown", text: mm ? fmt(mm.value) : "" }));
+        row.addEventListener("click", () => { hi = i; choose(r.value); });
+        return row;
+      }));
+      if (!shown.length) list.append(el("div", { class: "vz-note", style: "padding:8px", text: "No config matches." }));
+      list.querySelector(".hi")?.scrollIntoView({ block: "nearest" });
+    };
+    const renderFoot = () => {
+      foot.replaceChildren();
+      if (!multiple) return;
+      const b = (t, fn, cls = "btn ghost") => { const x = el("button", { class: cls, type: "button", text: t }); x.addEventListener("click", fn); return x; };
+      foot.append(
+        b("Select shown", () => { st.values = [...new Set([...st.values, ...shown.map(r => r.value)])]; label(); renderList(); renderFoot(); }),
+        b("Unselect shown", () => { const sh = new Set(shown.map(r => r.value)); st.values = st.values.filter(v => !sh.has(v)); label(); renderList(); renderFoot(); }),
+        b("Clear", () => { st.values = []; label(); renderList(); renderFoot(); }),
+        el("span", { class: "vz-note", style: "flex:1", text: `${st.values.length} selected` }),
+        b("Done", () => vzClosePick(), "btn primary"));
+    };
+    q.addEventListener("input", () => { vz.pick.q = q.value; vzSave(); hi = 0; renderFacets(); renderList(); });
+    sort.addEventListener("change", () => { vz.pick.sort = sort.value; vzSave(); renderList(); });
+    q.addEventListener("keydown", e => {
+      if (e.key === "ArrowDown") { hi = Math.min(shown.length - 1, hi + 1); renderList(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { hi = Math.max(0, hi - 1); renderList(); e.preventDefault(); }
+      else if (e.key === "Enter") { if (shown[hi]) choose(shown[hi].value); e.preventDefault(); }
+      else if (e.key === "Escape") { vzClosePick(); btn.focus(); e.preventDefault(); }
+    });
+    drop.append(el("div", { class: "row", style: "gap:6px" }, q, sort, count), facets, list, foot);
+    document.body.append(drop);
+    const place = () => {
+      const r = btn.getBoundingClientRect(), w = Math.min(window.innerWidth - 16, Math.max(520, r.width));
+      drop.style.width = `${w}px`;
+      drop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left))}px`;
+      const below = window.innerHeight - r.bottom - 12;
+      if (below > 260 || below > r.top) { drop.style.top = `${r.bottom + 4}px`; drop.style.maxHeight = `${Math.max(200, below)}px`; drop.style.bottom = ""; }
+      else { drop.style.bottom = `${window.innerHeight - r.top + 4}px`; drop.style.top = ""; drop.style.maxHeight = `${r.top - 12}px`; }
+    };
+    place();
+    const outside = e => { if (!drop.contains(e.target) && e.target !== btn) vzClosePick(); };
+    vzPickOpen = { btn, drop, outside, onClose: multiple ? () => onChange(st.values) : null };
+    setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
+    renderFacets(); renderList(); renderFoot();
+    q.focus();
+    // test metrics of every config (for the list and the sort)
+    vzEnsureInfo(vzOptionRows().map(r => vzParseKey(r.value))).then(() => { if (vzPickOpen && vzPickOpen.drop === drop) renderList(); }).catch(() => {});
+  }
+  return { node: btn, get value() { return st.value; }, get values() { return st.values; } };
 }
 
 function vzToolbar() {
-  const opts = vzOptionsFor(vz.filter);
-  const mk = (multiple = false) => {
-    const s = el("select", { class: "select grow", ...(multiple ? { multiple: true, size: Math.min(8, Math.max(4, opts.length)) } : {}) });
-    for (const o of opts) s.append(el("option", { value: o.value, title: o.title, text: o.label }));
-    return s;
-  };
   const kind = el("select", { class: "select", "aria-label": "Panel kind" },
     el("option", { value: "run", text: "Prediction (one run)" }),
     el("option", { value: "gt", text: "Ground truth" }),
+    el("option", { value: "seismic", text: "Seismic (input)" }),
     el("option", { value: "compare", text: "Compare A vs B" }),
     el("option", { value: "multi", text: "Multi-compare (N runs)" }));
   kind.value = vz.lastKind || "run";
-  const selA = mk(), selB = mk(), selN = mk(true);
+  const pa = vzPicker({ value: vz.sel.a, onChange: v => { vz.sel.a = v; vzSave(); } });
+  const pb = vzPicker({ value: vz.sel.b, onChange: v => { vz.sel.b = v; vzSave(); } });
+  const pn = vzPicker({ multiple: true, values: vz.sel.n, onChange: v => { vz.sel.n = v; vzSave(); } });
   const view = el("select", { class: "select", "aria-label": "View" },
     ...[["label", "predicted labels"], ["prob", "probability of a class"], ["confidence", "confidence (max prob)"],
         ["entropy", "entropy"], ["error", "errors vs ground truth"]].map(([v, t]) => el("option", { value: v, text: t })));
+  view.value = vz.lastView || "label";
+  view.addEventListener("change", () => { vz.lastView = view.value; });
+  const under = el("input", { type: "checkbox", checked: !!vz.lastUnderlay });
+  under.addEventListener("change", () => { vz.lastUnderlay = under.checked; });
+  const underBox = el("label", { class: "vz-note", title: "Draw the panel over the seismic (original input)" }, under, " on seismic");
   const groupSel = el("select", { class: "select", "aria-label": "Group" },
     ...vz.groups.map(g => el("option", { value: g.id, text: g.name })), el("option", { value: "new", text: "+ new group" }));
   groupSel.value = vz.groups.some(g => g.id === vz.target) ? vz.target : (vz.groups[0]?.id ?? "new");
-  const filter = el("input", { class: "input", placeholder: "Filter configs (regex / *)…", value: vz.filter, style: "width:220px" });
-  filter.addEventListener("input", () => { vz.filter = filter.value; vzSave(); clearTimeout(vz.ft); vz.ft = setTimeout(() => vzRenderScreen(), 300); });
-  const bBox = el("span", { class: "row" }, el("span", { class: "vz-note", text: "B" }), selB);
-  const nBox = el("span", { class: "row grow" }, selN);
-  const aBox = el("span", { class: "row grow" }, el("span", { class: "vz-note", text: "Config" }), selA);
+  const aBox = el("span", { class: "row grow" }, el("span", { class: "vz-note", text: "A" }), pa.node);
+  const bBox = el("span", { class: "row grow" }, el("span", { class: "vz-note", text: "B" }), pb.node);
+  const nBox = el("span", { class: "row grow" }, pn.node);
   const sync = () => {
     const k = kind.value; vz.lastKind = k;
     aBox.hidden = k === "multi"; bBox.hidden = k !== "compare"; nBox.hidden = k !== "multi"; view.hidden = k !== "run";
+    aBox.firstChild.textContent = k === "compare" ? "A" : "Config";
+    underBox.hidden = k === "seismic";
   };
   kind.addEventListener("change", sync); sync();
+  const msg = el("span", { class: "vz-note" });
   const add = el("button", { class: "btn primary", type: "button", text: "Add panel" });
   add.addEventListener("click", () => {
-    const k = kind.value, parse = v => { const i = v.lastIndexOf("|"); return { run: v.slice(0, i), pred: v.slice(i + 1) }; };
+    const k = kind.value;
     let items;
-    if (k === "multi") items = [...selN.selectedOptions].map(o => parse(o.value));
-    else if (k === "compare") items = [selA.value, selB.value].filter(Boolean).map(parse);
-    else items = selA.value ? [parse(selA.value)] : [];
-    const need = k === "multi" ? 2 : k === "compare" ? 2 : 1;
-    if (items.length < need) { msg.textContent = k === "multi" ? "Select 2 or more configs (Ctrl/Shift-click)." : k === "compare" ? "Select A and B." : "Select a config."; return; }
+    if (k === "multi") items = pn.values.map(vzParseKey);
+    else if (k === "compare") items = [pa.value, pb.value].filter(Boolean).map(vzParseKey);
+    else items = pa.value ? [vzParseKey(pa.value)] : [];
+    const need = k === "multi" || k === "compare" ? 2 : 1;
+    if (items.length < need) { msg.textContent = k === "multi" ? "Choose 2 or more configs." : k === "compare" ? "Choose A and B." : "Choose a config."; return; }
     let g;
     if (groupSel.value === "new") { g = vzNewGroup(); vz.groups.push(g); } else g = vz.groups.find(x => String(x.id) === groupSel.value);
     vz.target = g.id;
-    g.panels.push(vzNewPanel(k, items, k === "run" ? { view: view.value } : {}));
+    g.panels.push(vzNewPanel(k, items, { ...(k === "run" ? { view: view.value } : {}), underlay: k !== "seismic" && under.checked }));
     msg.textContent = "";
     vzSave(); vzRenderScreen();
   });
-  const msg = el("span", { class: "vz-note" });
   const newGroup = el("button", { class: "btn ghost", type: "button", text: "New group" });
   newGroup.addEventListener("click", () => { const g = vzNewGroup(); vz.groups.push(g); vz.target = g.id; vzSave(); vzRenderScreen(); });
   const clearAll = el("button", { class: "btn ghost", type: "button", text: "Remove all", title: "Remove every group and panel" });
@@ -479,16 +709,38 @@ function vzToolbar() {
   return el("div", { class: "vz-bar" },
     el("div", { class: "row", style: "width:100%;gap:8px;flex-wrap:wrap" },
       el("b", { text: "Visualizer" }),
-      el("span", { class: "vz-note", text: n ? `${n} run(s) with predictions (predict_best_runs.py) · ${opts.length} shown` : "No run with predictions: run predict_best_runs.py (evaluate/<name>/predictions/PREDICT_DONE)." }),
-      el("span", { class: "spacer", style: "flex:1" }), filter, newGroup, clearAll),
-    el("div", { class: "row", style: "width:100%;gap:8px;flex-wrap:wrap;align-items:flex-start" },
-      kind, aBox, bBox, nBox, view, el("span", { class: "vz-note", text: "to" }), groupSel, add, msg));
+      el("span", { class: "vz-note", text: n ? `${n} run(s) with predictions (predict_best_runs.py). Pickers: search, filter by dataset/model/algorithm…, sort by test metric.` : "No run with predictions: run predict_best_runs.py (evaluate/<name>/predictions/PREDICT_DONE)." }),
+      el("span", { class: "spacer", style: "flex:1" }), newGroup, clearAll),
+    el("div", { class: "row", style: "width:100%;gap:8px;flex-wrap:wrap;align-items:center" },
+      kind, aBox, bBox, nBox, view, underBox, el("span", { class: "vz-note", text: "to" }), groupSel, add, msg));
+}
+
+// whole-test-set metrics of the panel's runs (info.json of the predictions)
+function vzTestLine(box, p) {
+  box.replaceChildren();
+  if (p.kind === "gt" || p.kind === "seismic") return;
+  const fmt = v => (+v).toFixed(4);
+  const parts = p.items.map((it, j) => {
+    const inf = vz.info[vzItemKey(it)], mm = vzMainMetric(vzItemKey(it));
+    const tag = p.kind === "compare" ? `${"AB"[j]} ` : p.kind === "multi" ? `${j + 1}: ` : "";
+    if (!mm) return el("span", { text: `${tag}test: –` });
+    const all = Object.entries(inf.metrics).map(([k, v]) => `${k} = ${fmt(v)}`).join("\n");
+    return el("span", { title: `Whole test set (${inf.num_samples} samples)${inf.checkpoint ? `, ${String(inf.checkpoint).split("/").pop()}` : ""}:\n${all}` },
+      `${tag}test ${mm.name.replace(/^test_/, "")} `, el("b", { text: fmt(mm.value) }));
+  });
+  if (p.kind === "compare") {
+    const a = vzMainMetric(vzItemKey(p.items[0])), b = vzMainMetric(vzItemKey(p.items[1]));
+    if (a && b && a.name === b.name) parts.push(el("span", { text: `A−B ${(a.value - b.value >= 0 ? "+" : "")}${(a.value - b.value).toFixed(4)}` }));
+  }
+  box.append(el("span", { class: "vz-note", text: "test set: " }));
+  parts.forEach((x, i) => { if (i) box.append(el("span", { class: "vz-note", text: " · " })); box.append(x); });
 }
 
 function vzRenderScreen(keepToolbar = false) {
   const root = document.getElementById("viz");
   if (!root) return;
   vzStyles();
+  if (vzPickOpen) { vzPickOpen.onClose = null; vzClosePick(); }
   root.replaceChildren(vzToolbar());
   if (!vz.groups.length) {
     root.append(el("div", { class: "vz-note", style: "padding:6px 2px" },
@@ -575,7 +827,8 @@ function vzMovePanel(panel, toGroup, index) {
 function vzPanelNode(g, p, pi) {
   const node = el("div", { class: "vz-panel", "data-panel": p.id });
   const btn = (text, title, fn) => { const b = el("button", { class: "btn ghost icon", type: "button", title, "aria-label": title, text }); b.addEventListener("click", fn); return b; };
-  const kindText = { run: p.view, gt: "ground truth", compare: "compare", multi: `multi ×${p.items.length}` }[p.kind];
+  const kindText = ({ run: p.view, gt: "ground truth", seismic: "seismic", compare: "compare", multi: `multi ×${p.items.length}` }[p.kind] || p.kind)
+    + (p.underlay && p.kind !== "seismic" ? " + seismic" : "");
   const title = el("span", { class: "t", title: `${p.items.map(it => `${it.run} [${it.pred}]`).join("\n")}\n(drag to move)`, draggable: "true", text: vzPanelTitle(p) });
   title.addEventListener("dragstart", e => { vz.drag = p; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(p.id)); });
   title.addEventListener("dragend", () => { vz.drag = null; });
@@ -601,7 +854,7 @@ function vzPanelNode(g, p, pi) {
   const view = el("div", { class: `vz-view${p.smooth ? "" : " pixelated"}`, style: "height:200px" },
     el("canvas"), el("div", { class: "cross" }), el("div", { class: "msg", text: "Loading…" }));
   const foot = el("div", { class: "vz-foot" },
-    el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-metrics" }),
+    el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-test" }), el("div", { class: "vz-metrics" }),
     el("div", { class: "vz-own" }));
   node.append(head, view, foot);
   vzAttachInteraction(g, p, view);
@@ -671,8 +924,9 @@ function vzReadout(p, dx, dy) {
   const R = p._render, d = R.data;
   const [x, y] = p.transpose ? [dy, dx] : [dx, dy];      // image (row y, col x)
   const i = y * R.W + x, lab = d[0].label ? d[0].label.data[i] : null;
-  const gt = lab == null ? "" : lab < 0 ? " gt=ignored" : ` gt=${lab}`;
-  if (p.kind === "gt") return `(${y}, ${x})${gt}`;
+  let gt = lab == null ? "" : lab < 0 ? " gt=ignored" : ` gt=${lab}`;
+  if (d[0].image && d[0].image.data.length === R.H * R.W) gt += ` amp=${(+d[0].image.data[i]).toPrecision(4)}`;
+  if (p.kind === "gt" || p.kind === "seismic") return `(${y}, ${x})${gt}`;
   if (p.kind === "compare" || p.kind === "multi") {
     const preds = d.map((a, j) => `${p.kind === "compare" ? "AB"[j] : j + 1}=${a.pred.data[i]}`).join(" ");
     return `(${y}, ${x})${gt}  ${preds}`;
@@ -734,7 +988,7 @@ async function vzDrawPanel(g, p, reload = true) {
       msg.textContent = "Loading…"; msg.hidden = false;
       const needs = vzNeeds(p);
       // compare / multi: the label of the first run only
-      data = await Promise.all(p.items.map((it, j) => vzSample(it, sample, j === 0 ? needs : needs.filter(a => a !== "label"))));
+      data = await Promise.all(p.items.map((it, j) => vzSample(it, sample, j === 0 ? needs : needs.filter(a => a !== "label" && a !== "image"))));
       if (vzSampleOf(p, g) !== sample) return;   // the sample changed meanwhile
       p._data = data; p._sample = sample; p._needs = needs.join();
     }
@@ -757,6 +1011,7 @@ async function vzDrawPanel(g, p, reload = true) {
     vzApplyZoom(g, p);
     vzLegend(foot.querySelector(".vz-legend"), p, r.legend);
     vzMetrics(foot.querySelector(".vz-metrics"), g, p, r.stats);
+    vzTestLine(foot.querySelector(".vz-test"), p);
   } catch (e) {
     msg.hidden = false; msg.textContent = `Error: ${e.message || e}`;
   }
@@ -770,13 +1025,15 @@ function vzLegend(box, p, lg) {
     const c = el("canvas", { width: 128, height: 1 }), ctx = c.getContext("2d"), im = ctx.createImageData(128, 1);
     for (let i = 0; i < 128; i++) { const k = Math.round(i / 127 * 255); im.data.set([lg.lut[k * 3], lg.lut[k * 3 + 1], lg.lut[k * 3 + 2], 255], i * 4); }
     ctx.putImageData(im, 0, 0);
-    const view = { prob: `p(class ${p.probClass})`, confidence: "max prob", entropy: "entropy (norm.)" }[p.view] || "";
-    box.append(el("span", { text: `${view} ${(+lg.lo).toFixed(2)}` }), c, el("span", { text: (+lg.hi).toFixed(2) }));
+    const view = lg.name || { prob: `p(class ${p.probClass})`, confidence: "max prob", entropy: "entropy (norm.)" }[p.view] || "";
+    const f = v => Math.abs(v) >= 100 ? (+v).toFixed(0) : (+v).toPrecision(3);
+    box.append(el("span", { text: `${view} ${f(lg.lo)}` }), c, el("span", { text: f(lg.hi) }));
   }
 }
 const vzPct = (a, b) => (b ? `${(100 * a / b).toFixed(2)}%` : "–");
 function vzMetrics(box, g, p, st) {
   box.replaceChildren();
+  if (st.underlay) box.append(el("span", { class: "vz-note", text: st.underlay }));
   if (st.acc != null) box.append(el("span", { text: `sample: pixel acc ${vzPct(st.acc, 1)} · mIoU ${vzPct(st.miou, 1)}` }));
   if (st.compare || st.multi) {
     const table = el("table");
@@ -850,7 +1107,7 @@ async function vzAllSamples(g, p, button, prog) {
 // Options popover (panel, or a whole group with `group`)
 // ---------------------------------------------------------------------- //
 function vzClosePopover() { document.querySelector(".vz-pop")?.remove(); document.removeEventListener("pointerdown", vzPopOutside, true); }
-function vzPopOutside(e) { if (!e.target.closest(".vz-pop")) vzClosePopover(); }
+function vzPopOutside(e) { if (!e.target.closest(".vz-pop") && !e.target.closest(".vz-pick")) vzClosePopover(); }
 function vzStylePopover(anchor, p, group) {
   vzClosePopover();
   if (!p) return;
@@ -896,16 +1153,14 @@ function vzStylePopover(anchor, p, group) {
     const follow = el("input", { type: "checkbox", checked: p.follow });
     follow.addEventListener("change", () => { p.follow = follow.checked; p.sample = g.sample; vzSave(); vzDrawPanel(g, p); });
     pop.append(el("label", { class: "row2", title: "Use the group's sample (panels of the group's dataset)" }, el("span", { text: "Follow group sample" }), follow));
-    // change configs
-    const opts = vzOptionsFor("");
-    p.items.forEach((it, j) => {
-      const s = el("select", { class: "select" }, ...opts.map(o => el("option", { value: o.value, text: o.label, title: o.title })));
-      s.value = vzItemKey(it);
-      s.addEventListener("change", async () => {
-        const i = s.value.lastIndexOf("|"); p.items[j] = { run: s.value.slice(0, i), pred: s.value.slice(i + 1) };
-        p._data = null; p._allStats = null; vzSave(); await vzEnsureInfo(p.items); vzRenderScreen();
-      });
-      pop.append(el("label", { class: "row2" }, el("span", { text: p.kind === "compare" ? `Run ${"AB"[j]}` : p.kind === "multi" ? `Run ${j + 1}` : "Run" }), s));
+    // change configs (searchable, faceted pickers)
+    const changed = async () => { p._data = null; p._allStats = null; vzSave(); await vzEnsureInfo(p.items); vzClosePopover(); vzRenderScreen(); };
+    if (p.kind === "multi") {
+      const pk = vzPicker({ multiple: true, values: p.items.map(vzItemKey), onChange: vals => { if (vals.length >= 2) { p.items = vals.map(vzParseKey); changed(); } } });
+      pop.append(el("label", { class: "row2" }, el("span", { text: "Runs" }), pk.node));
+    } else p.items.forEach((it, j) => {
+      const pk = vzPicker({ value: vzItemKey(it), onChange: v => { if (v) { p.items[j] = vzParseKey(v); changed(); } } });
+      pop.append(el("label", { class: "row2" }, el("span", { text: p.kind === "compare" ? `Run ${"AB"[j]}` : "Run" }), pk.node));
     });
   }
   pop.append(el("h4", { text: "Colormaps" }),
@@ -914,6 +1169,16 @@ function vzStylePopover(anchor, p, group) {
     num("vmin", "Min (prob)"), num("vmax", "Max (prob)"));
   if (p.kind === "compare" || p.kind === "run" || group) pop.append(el("h4", { text: "Comparison colors" }),
     color(null, "Both / correct", "both"), color(null, "Only A", "onlyA"), color(null, "Only B", "onlyB"), color(null, "Both wrong / wrong", "none"));
+  pop.append(el("h4", { text: "Seismic (original input)" }));
+  if (p.kind !== "seismic") pop.append(chk("underlay", "Overlay on seismic"));
+  const oa = el("input", { type: "range", min: 0, max: 1, step: 0.05, value: p.overlayAlpha ?? 0.5 });
+  oa.addEventListener("input", () => apply("overlayAlpha", +oa.value));
+  if (p.kind !== "seismic") pop.append(el("label", { class: "row2", title: "Opacity of the panel colors over the seismic" }, el("span", { text: "Overlay opacity" }), oa));
+  const clip = el("input", { class: "input", type: "number", min: 50, max: 100, step: 0.5, value: p.seisClip ?? 99 });
+  clip.addEventListener("change", () => apply("seisClip", +clip.value || 99));
+  pop.append(sel("seisCmap", contOpts, "Seismic colormap"), chk("seisReverse", "Reverse"),
+    el("label", { class: "row2", title: "Amplitude range: this percentile of |amplitude| (signed data) or of the values" }, el("span", { text: "Clip percentile" }), clip),
+    sel("seisSym", [["auto", "auto (signed data)"], ["on", "symmetric"], ["off", "min–max percentiles"]], "Range"));
   pop.append(el("h4", { text: "Rendering" }),
     chk("smooth", "Smooth (no pixels)"), chk("transpose", "Transpose (swap axes)"),
     chk("edges", "Ground-truth boundaries"), color("edgeColor", "Boundary color"),
@@ -954,12 +1219,13 @@ function vizIcon(r) {
   if (!avail.length) return null;
   const title = `Predictions available (${avail.map(m => m.run.predictions.join(", ")).join("; ")}).\n` +
                 `Click: add a panel per run to the Visualizer (group "${(vz.groups.find(g => g.id === vz.target) || vz.groups[0] || { name: "Group 1" }).name}").\n` +
-                `Shift+click: also add the ground truth. Ctrl/⌘+click: add and open the Visualizer.`;
+                `Shift+click: also add the ground truth. Alt+click: also add the seismic (input). Ctrl/⌘+click: add and open the Visualizer.`;
   const b = el("button", { class: "viz-btn", type: "button", title, "aria-label": "Add to the Visualizer", text: "▣" });
   b.addEventListener("click", e => {
     e.stopPropagation();
     for (const m of avail) vzAddRun(m.id, m.run.predictions.includes("best_val_loss") ? "best_val_loss" : m.run.predictions[0]);
     if (e.shiftKey) vzAddRun(avail[0].id, avail[0].run.predictions[0], "gt");
+    if (e.altKey) vzAddRun(avail[0].id, avail[0].run.predictions[0], "seismic");
     b.classList.add("added"); b.textContent = "✓";
     setTimeout(() => { b.classList.remove("added"); b.textContent = "▣"; }, 1200);
     if (e.ctrlKey || e.metaKey) { state.screen = "viz"; save(); applyScreen(); }

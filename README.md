@@ -665,11 +665,14 @@ python predict_best_runs.py --csv analysis/best_runs.csv --list      # show the 
 ./predict_best_runs.sh                                               # all rows, inside the container
 sbatch predict_best_runs.sh --match "deeplab.*f3"                    # one Slurm job
 ./predict_best_runs.sh --submit-array                                # one Slurm array task per row
+./predict_best_runs.sh --add-images                                  # add `image` to older predictions (no model run)
 ```
 
 Each run gets `evaluate/best_val_loss/predictions/<sample_no>.npz`, with `prob`
-(C, H, W), `pred` (H, W) and `label` (H, W; -1 = ignored), in the same sample
-order for every model. Padding is removed. Each folder also has `index.csv`,
+(C, H, W), `pred` (H, W), `label` (H, W; -1 = ignored) and `image` (H, W).
+`image` is the original seismic input as read from the dataset, before any
+normalization, padding or channel repetition. Samples are in the same order
+for every model. Padding is removed. Each folder also has `index.csv`,
 `info.yaml`/`info.json` and `PREDICT_DONE`. The test metrics are recomputed
 while predicting, through the same `task.eval` path as `evaluate`, and
 compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
@@ -677,11 +680,24 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
 **2. Visualizer tab of the monitor** (`monitor_metrics.py`): shows runs that have predictions.
 
 - **Adding panels:** the ▣ icon in a leaderboard row adds the run to the target
-  group. Shift+click also adds its ground truth; Ctrl/⌘+click also opens the tab.
-  The toolbar of the tab adds panels of any kind.
+  group. Shift+click also adds its ground truth, Alt+click its seismic, and
+  Ctrl/⌘+click also opens the tab. The toolbar of the tab adds panels of any kind.
+- **Choosing configs:** the config pickers (toolbar and ⚙ → runs) open a list you can:
+  - search: every word must match, as plain text, a regex or a `*` wildcard;
+  - filter by dataset, model, head, pretrain, scenario, algorithm, args, run
+    number or log folder (each value shows how many configs match);
+  - sort by name or by whole-test-set metric.
+  Multi-compare pickers have checkboxes and *Select shown*. ↑/↓/Enter work
+  in the search box.
+- **Test performance:** each panel shows the main metric of its runs on the
+  whole test set (e.g. `test miou-macro`, `tgs-iou`), as recomputed by
+  `predict_best_runs.py`. Compare panels also show A−B, and hovering shows
+  all the test metrics.
 - **Panel kinds:**
   - *prediction*: labels, probability of a class, confidence, entropy or errors;
   - *ground truth*;
+  - *seismic*: the original input (gray / seismic / any colormap; the range is
+    a percentile clip, symmetric for signed amplitudes);
   - *compare A vs B*: both correct / only A / only B / both wrong, with pixel
     counts and percentages for the sample or all samples;
   - *multi-compare*: number of runs correct per pixel, or where all fail / all
@@ -693,6 +709,10 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
 - **Sample, zoom and hover:** all panels of a group with the same task/dataset
   follow the group's sample (◀ ▶, slider, random, ←/→). Zoom (wheel), pan
   (drag) and the hover readout are synchronized.
+- **Seismic overlay:** any panel can be drawn over the seismic (*on seismic*
+  in the toolbar, or ⚙ → *Overlay on seismic*, with its opacity). Ignored
+  pixels show the seismic only. Older predictions need
+  `predict_best_runs.py --add-images` first.
 - **Style:** ⚙ on a panel sets its colormaps (discrete / continuous, reversed),
   value range, edges, comparison colors and more. These settings can be
   applied to the whole group or to all panels.

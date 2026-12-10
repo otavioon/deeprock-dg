@@ -21,6 +21,9 @@ For each run (row of the CSV):
               raw output for regression), dtype --dtype (default float16)
        pred   (H, W) predicted class (argmax; prob > searched threshold for binary)
        label  (H, W) ground truth (-1 = ignored)
+       image  (H, W) original input of the dataset (seismic amplitudes, before any
+              normalization / padding / channel repetition; float16, or float32
+              when |x| > 60000); --no-image to leave it out
        sample_no
    plus predictions/index.csv (sample_no, file, shape), predictions/info.yaml
    (run, checkpoint, task, dtype, recomputed vs original metrics; also as info.json) and
@@ -32,6 +35,8 @@ Runs whose PREDICT_DONE exists are skipped (--no-skip-done to redo them).
     python predict_best_runs.py --rows 0 1 2                     # rows of the CSV (0-based)
     python predict_best_runs.py --match "deeplab__.*facies/f3/"  # run_id regex
     python predict_best_runs.py --list                           # print the rows and exit
+    python predict_best_runs.py --add-images                     # add `image` to existing predictions
+                                                                 # (no model run; data only)
 
 Run from the repository root, in the training container (predict_best_runs.sh
 for apptainer/singularity, locally or as a Slurm job / job array).
@@ -95,6 +100,10 @@ def parse_args(argv=None):
                    help="Only CSV row N of the selected ones (Slurm job array: $SLURM_ARRAY_TASK_ID)")
     p.add_argument("--skip-done", action=argparse.BooleanOptionalAction, default=True,
                    help="Skip runs with predictions/PREDICT_DONE (default: on)")
+    p.add_argument("--no-image", action="store_true", help="Do not save the original input (`image`) in the .npz files")
+    p.add_argument("--add-images", action="store_true",
+                   help="Only add the original input (`image`) to existing predictions (PREDICT_DONE) "
+                        "that lack it; the model is not run")
     p.add_argument("--list", action="store_true", help="Print the selected rows and exit")
     return p.parse_args(argv)
 
@@ -173,6 +182,28 @@ def _remove_pad(data: torch.Tensor, pad) -> torch.Tensor:
     return data[tuple(sl)]
 
 
+def raw_image(dataset, idx: int) -> Optional[np.ndarray]:
+    """Original input of test sample `idx` (as read from disk, before the
+    normalization / padding / sliding window / channel repetition of
+    DeepRockDataset.__getitem__), as a 2D array; None if not available."""
+    from minerva.data.datasets.base import SimpleDataset
+
+    ds = dataset
+    while not isinstance(ds, SimpleDataset) and hasattr(ds, "dataset"):
+        ds = ds.dataset
+    if not isinstance(ds, SimpleDataset):
+        return None
+    x = SimpleDataset.__getitem__(ds, idx)[0]
+    x = x.numpy() if isinstance(x, torch.Tensor) else np.asarray(x)
+    x = np.squeeze(x)
+    if x.ndim == 3:  # (C, H, W) or (H, W, C): first channel
+        x = x[0] if x.shape[0] <= 4 else x[..., 0]
+    if x.ndim != 2:
+        return None
+    x = x.astype(np.float32)
+    return x.astype(np.float16) if np.nanmax(np.abs(x), initial=0) <= 60000 else x
+
+
 def read_final_metrics(path: Path) -> Dict[str, float]:
     """Final (epoch-level) test metrics of an evaluate/<ckpt>/metrics.csv:
     the `epoch_test_*` / `test_loss` values of the rows with `epoch` set."""
@@ -198,7 +229,8 @@ class PredictionSaver:
     (same loader, same weights - ERM++ SMA included -, binary threshold
     searched on the validation set, ...)."""
 
-    def __init__(self, model, deeprock_task, out_dir: Path, dtype: str, compress: bool):
+    def __init__(self, model, deeprock_task, out_dir: Path, dtype: str, compress: bool, dataset=None):
+        self.dataset = dataset  # to save the original input (`image`); None: not saved
         self.net = model.model  # DeepRockModel (the algorithm wraps it)
         self.task = deeprock_task
         self.out_dir = out_dir
@@ -277,8 +309,13 @@ class PredictionSaver:
             if np.issubdtype(label.dtype, np.integer):
                 label = label.astype(np.int16)
             name = f"{self.sample_no}.npz"
+            extra = {}
+            if self.dataset is not None:
+                image = raw_image(self.dataset, self.sample_no)
+                if image is not None:
+                    extra["image"] = image
             self.save(self.out_dir / name, prob=prob.numpy().astype(self.dtype), pred=pred, label=label,
-                      sample_no=self.sample_no)
+                      sample_no=self.sample_no, **extra)
             self.index.append({"sample_no": self.sample_no, "file": name, "shape": "x".join(map(str, prob.shape))})
             self.sample_no += 1
 
@@ -306,7 +343,8 @@ def predict_run(row: Dict[str, str], args) -> str:
 
     # The task's evaluation (as `evaluate`): writes evaluate/<out_name>/metrics.csv
     # (th_search.json for binary tasks) and, through the saver, the predictions
-    saver = PredictionSaver(model, deeprock_task, out_dir, args.dtype, compress=not args.no_compress)
+    saver = PredictionSaver(model, deeprock_task, out_dir, args.dtype, compress=not args.no_compress,
+                            dataset=None if args.no_image else dataset)
     try:
         deeprock_task.eval(
             model=model,
@@ -355,7 +393,8 @@ def predict_run(row: Dict[str, str], args) -> str:
                  f"prob > {threshold} (threshold searched on validation)" if task_type == "binary" else "prob"),
         "binary_threshold": None if threshold is None else float(threshold),
         "sliding_window": saver.sliding,
-        "keys": ["prob (C,H,W)", "pred (H,W)", "label (H,W), -1 = ignored", "sample_no"],
+        "keys": ["prob (C,H,W)", "pred (H,W)", "label (H,W), -1 = ignored", "sample_no"]
+                + ([] if args.no_image else ["image (H,W), original input"]),
         "metrics_file": str(eval_dir / "metrics.csv"),
         "main_metric": main_key,
         "metrics": comparison,
@@ -366,6 +405,52 @@ def predict_run(row: Dict[str, str], args) -> str:
     (out_dir / "info.json").write_text(json.dumps(info, indent=1))   # read by the monitor's Visualizer
     done.write_text(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     return f"{saver.sample_no} predictions in {time.time() - t0:.0f}s, {main_text}: {out_dir}"
+
+
+def add_images(row: Dict[str, str], args) -> str:
+    """Add the original input (`image`) to the .npz files of existing predictions."""
+    run_dir = run_dir_of(row, args.logs_dir)
+    out_dir = run_dir / "evaluate" / (args.out_name or CKPT_NAMES[args.ckpt]) / "predictions"
+    if not (out_dir / "PREDICT_DONE").exists():
+        return f"skipped (no PREDICT_DONE): {out_dir}"
+    files = sorted(out_dir.glob("*.npz"), key=lambda f: int(f.stem) if f.stem.isdigit() else -1)
+    todo = []
+    for f in files:
+        if f.stem.isdigit():
+            with np.load(f) as z:
+                if "image" not in z.files:
+                    todo.append(f)
+    if not todo:
+        return f"all {len(files)} samples already have `image`: {out_dir}"
+    deeprock_task, _, _ = build(run_dir, args.data_dir)
+    dataset = deeprock_task.datamodule.test_dataset
+    if len(dataset) != len(files):
+        raise RuntimeError(f"{len(files)} prediction files for {len(dataset)} test samples")
+    compressed = None
+    for f in todo:
+        with np.load(f) as z:
+            arrays = {k: z[k] for k in z.files}
+            if compressed is None:
+                import zipfile
+                with zipfile.ZipFile(f) as zf:
+                    compressed = any(i.compress_type != zipfile.ZIP_STORED for i in zf.infolist())
+        image = raw_image(dataset, int(f.stem))
+        if image is None:
+            raise RuntimeError(f"Original input of sample {f.stem} not available")
+        if "label" in arrays and image.shape != arrays["label"].shape[-2:]:
+            print(f"\twarning: sample {f.stem}: image {image.shape} vs label {arrays['label'].shape}")
+        tmp = f.with_name(f.stem + ".tmp.npz")
+        (np.savez_compressed if compressed else np.savez)(tmp, **arrays, image=image)
+        os.replace(tmp, f)
+    for name in ("info.json", "info.yaml"):
+        path = out_dir / name
+        if path.is_file():
+            info = json.loads(path.read_text()) if name.endswith("json") else yaml.safe_load(path.read_text())
+            keys = info.get("keys") or []
+            if not any(str(k).startswith("image") for k in keys):
+                info["keys"] = keys + ["image (H,W), original input"]
+            path.write_text(json.dumps(info, indent=1) if name.endswith("json") else yaml.safe_dump(info, sort_keys=False))
+    return f"added `image` to {len(todo)} samples: {out_dir}"
 
 
 def main(argv=None):
@@ -379,7 +464,7 @@ def main(argv=None):
     failed = []
     for r in rows:
         try:
-            print(f"[{r['_row']}] {predict_run(r, args)}")
+            print(f"[{r['_row']}] {(add_images if args.add_images else predict_run)(r, args)}")
         except Exception as exc:
             traceback.print_exc()
             failed.append((r, f"{type(exc).__name__}: {exc}"))

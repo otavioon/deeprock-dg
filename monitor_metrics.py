@@ -435,6 +435,12 @@ def prediction_info(run_dir: Path, pred: str) -> dict:
                 arrays[name[:-4] if name.endswith(".npy") else name] = {
                     "dtype": header["descr"], "shape": list(header["shape"])}
     prob = arrays.get("prob", {}).get("shape") or []
+    # test metrics of the whole test set (recomputed while predicting; else the run's evaluate)
+    metrics = {}
+    for name, v in (info.get("metrics") or {}).items():
+        val = v.get("recomputed", v.get("evaluate")) if isinstance(v, dict) else v
+        if isinstance(val, (int, float)):
+            metrics[name.replace("epoch_test_", "test_")] = val
     return {
         "pred": pred,
         "num_samples": len(samples),
@@ -442,7 +448,9 @@ def prediction_info(run_dir: Path, pred: str) -> dict:
         "task_type": info.get("task_type"),
         "num_classes": prob[0] if len(prob) == 3 else None,
         "binary_threshold": info.get("binary_threshold"),
-        "main_metric": info.get("main_metric"),
+        "main_metric": (info.get("main_metric") or "").replace("epoch_test_", "test_") or None,
+        "metrics": metrics,
+        "has_image": "image" in arrays,
         "checkpoint": info.get("checkpoint"),
         "arrays": arrays,
         "shapes": sorted({s.get("shape") for s in samples if s.get("shape")}),
