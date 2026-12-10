@@ -13,7 +13,7 @@ LRS="1e-3 1e-4"
 ETYPES="regular"
 EXPS="0"        # 0=Pretrained+FT, 1=Pretrained+Freeze, 2=Random+FT, 3=Random+Freeze
 HEADS="aspp"    # aspp (DeepLabV3 ASPP head, as eval_deeplab.py) linear mlp; linear: already evaluated
-ALGORITHMS_CONFIGS="erm_fixed rsc_fixed erm_plusplus_fixed"
+ALGORITHMS_CONFIGS="erm_fixed rsc_fixed rsc_drop13_fixed rsc_drop60_fixed erm_plusplus_fixed"
 # ALGORITHMS_CONFIGS="erm_plusplus_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder

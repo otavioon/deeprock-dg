@@ -29,6 +29,26 @@ rsc_fixed:
   batch_size_finder: false
   reduce_lr_on_plateau: false
 
+# RSC with a low / high drop rate (rsc_fixed: 33.3%): fraction of the features
+# (f) and of the batch (b) challenged per step
+rsc_drop13_fixed:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.13
+    rsc_b_drop_factor: 0.13
+    warmup_epochs: 5
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
+rsc_drop60_fixed:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.60
+    rsc_b_drop_factor: 0.60
+    warmup_epochs: 5
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
 # ERM++ (deeprock/algorithms/erm_plusplus.py) with LARS, fixed batch size and LR.
 # head_steps / sma_start_iter: int = steps, float in [0, 1] = fraction of the training steps
 erm_plusplus_fixed:

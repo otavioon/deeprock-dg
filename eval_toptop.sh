@@ -38,7 +38,9 @@ RESUME="on"         # on: resume an interrupted training from checkpoints/last.c
 # Each task has a plain and an "_augmented" version (training split augmented)
 # cigChannel (binary): binary_channel_identification:cigChannel / binary_channel_identification:cigChannel_augmented
 # TASKS=("salt:tgs" "salt:tgs_augmented" "facies:aicrowd_seamai" "facies:aicrowd_seamai_augmented" "facies:f3" "facies:f3_augmented")
-TASKS=("facies:aicrowd_seamai" "facies:f3" "facies:aicrowd_seamai_augmented" "facies:f3_augmented")
+TASKS=("facies:aicrowd_seamai" "facies:f3")
+# with the augmented versions:
+# TASKS=("facies:aicrowd_seamai" "facies:f3" "facies:aicrowd_seamai_augmented" "facies:f3_augmented")
 
 SIF=/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
 REPO=/tatu/unicamp_spfm/otavio.napoli/deeprock-dg

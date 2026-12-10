@@ -103,7 +103,7 @@ def parse_args(argv=None):
     p.add_argument("--no-image", action="store_true", help="Do not save the original input (`image`) in the .npz files")
     p.add_argument("--add-images", action="store_true",
                    help="Only add the original input (`image`) to existing predictions (PREDICT_DONE) "
-                        "that lack it; the model is not run")
+                        "that lack it; reads the test data only (no model, no GPU needed)")
     p.add_argument("--list", action="store_true", help="Print the selected rows and exit")
     return p.parse_args(argv)
 
@@ -407,6 +407,21 @@ def predict_run(row: Dict[str, str], args) -> str:
     return f"{saver.sample_no} predictions in {time.time() - t0:.0f}s, {main_text}: {out_dir}"
 
 
+def test_dataset(run_dir: Path, data_dir: str):
+    """Test dataset of a run's task, without building the model (no backbone,
+    no checkpoint, no GPU): only the original inputs are read from it."""
+    cfg = yaml.safe_load((run_dir / "config.yaml").read_text())
+    task = cfg["task"]
+    cls, task_kwargs = deeprock_main.TASKS[task]
+    kwargs = copy.deepcopy(task_kwargs)
+    for k in ("norm", "domain_norm", "model_resolution", "crop_size", "channels"):
+        if cfg.get(k) is not None:
+            kwargs[k] = cfg[k]
+    deeprock_task = cls(data_dir=data_dir, fast_mode=False, **kwargs)
+    deeprock_task.setup()
+    return deeprock_task.datamodule.test_dataset
+
+
 def add_images(row: Dict[str, str], args) -> str:
     """Add the original input (`image`) to the .npz files of existing predictions."""
     run_dir = run_dir_of(row, args.logs_dir)
@@ -422,8 +437,7 @@ def add_images(row: Dict[str, str], args) -> str:
                     todo.append(f)
     if not todo:
         return f"all {len(files)} samples already have `image`: {out_dir}"
-    deeprock_task, _, _ = build(run_dir, args.data_dir)
-    dataset = deeprock_task.datamodule.test_dataset
+    dataset = test_dataset(run_dir, args.data_dir)
     if len(dataset) != len(files):
         raise RuntimeError(f"{len(files)} prediction files for {len(dataset)} test samples")
     compressed = None

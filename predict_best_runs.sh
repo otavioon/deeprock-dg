@@ -17,6 +17,8 @@
 #   sbatch ./predict_best_runs.sh                  # one Slurm job, every run
 #   ./predict_best_runs.sh --submit-array          # one Slurm array task per CSV row (in parallel)
 #   ./predict_best_runs.sh --submit-array --match "facies/f3/"   # array over the matching rows only
+#   SBATCH_ARGS="--gpus-per-node=0 --time=01:00:00" ./predict_best_runs.sh --submit-array --add-images
+#                                                  # add `image` to existing predictions (data only, no GPU)
 #
 # Every other option goes to predict_best_runs.py (python predict_best_runs.py --help):
 #   --csv, --logs-dir, --data-dir, --ckpt best_val|best_train|last, --out-name, --dtype,
@@ -24,7 +26,8 @@
 # Output: <run_dir>/evaluate/best_val_loss/predictions/<sample_no>.npz (+ index.csv, info.yaml, PREDICT_DONE)
 #
 # Environment overrides: SIF (container image), REPO (repository), BINDS (bind paths),
-# CONTAINER (apptainer|singularity; default: the one installed).
+# CONTAINER (apptainer|singularity; default: the one installed), SBATCH_ARGS (extra
+# sbatch options for --submit-array, e.g. "--partition=cpu --gpus-per-node=0").
 
 REPO="${REPO:-/tatu/unicamp_spfm/otavio.napoli/deeprock-dg}"
 SIF="${SIF:-/tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif}"
@@ -48,7 +51,8 @@ if [[ "$1" == "--submit-array" ]]; then
         echo "Error: no run selected (python predict_best_runs.py --list $*)"; exit 1
     fi
     echo "Submitting an array of $N task(s): predict_best_runs.py $*"
-    sbatch --array=0-$((N - 1)) "$0" "$@"
+    # shellcheck disable=SC2086
+    sbatch --array=0-$((N - 1)) $SBATCH_ARGS "$0" "$@"
     exit $?
 fi
 
