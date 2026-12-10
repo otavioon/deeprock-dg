@@ -1268,29 +1268,48 @@ def latex_escape(text) -> str:
 
 def results_latex(cells: ResultCells, caption: Optional[str] = None, label: Optional[str] = None,
                   index_label: Optional[str] = None, show_delta: bool = True, delta_fmt: str = "{:+.2f}",
-                  small_delta: bool = True, table_env: bool = True, bold_best: bool = False) -> str:
+                  small_delta: bool = True, table_env: bool = True, bold: Optional[str] = "column",
+                  underline_second: bool = True, escape_caption: bool = True) -> str:
     r"""LaTeX table (booktabs + xcolor): 2-level columns become
     \multicolumn headers with \cmidrule; deltas in \textcolor (red: smallest
     improvement of the task/dataset, green: largest); a \midrule before the
-    Max row. bold_best: the best mean of each top-header group per row in bold.
+    Max row. bold: "column" = the best (max) mean of each column in bold,
+    "row" = the best mean of each row (per top header), None = no bold;
+    underline_second: the second best \\underline'd. escape_caption=False:
+    the caption is raw LaTeX (e.g. with $\\pm$).
     Needs \usepackage{booktabs} and \usepackage[table]{xcolor} (or xcolor)."""
     colors = _delta_colors(cells)
     two = cells.text.columns.nlevels > 1
     cols = list(cells.text.columns)
     nrows = len(cells.text.index)
+    num = cells.num.iloc[:-1] if cells.max_row else cells.num      # never mark the Max row itself
     best = pd.DataFrame(False, index=cells.num.index, columns=cells.num.columns)
-    if bold_best:
-        groups = (cells.num.columns.get_level_values(0).unique() if two else [None])
+    second = best.copy()
+
+    def mark(values: pd.Series):
+        """best / second-best (distinct values, ties share the mark)"""
+        top = sorted(values.dropna().unique(), reverse=True)
+        return ((values == top[0]) if top else values.isna() & False,
+                (values == top[1]) if len(top) > 1 and underline_second else values.isna() & False)
+
+    if bold == "column":
+        for c in num.columns:
+            b, u = mark(num[c])
+            best.loc[num.index, c], second.loc[num.index, c] = b, u
+    elif bold == "row":
+        groups = (num.columns.get_level_values(0).unique() if two else [None])
         for g in groups:
-            sub = cells.num if g is None else cells.num[[g]]
-            mx = sub.max(axis=1)
-            for c in sub.columns:
-                best[c] = best[c] | (sub[c] == mx) & sub[c].notna()
+            cols_g = list(num.columns) if g is None else [c for c in num.columns if c[0] == g]
+            for r in num.index:
+                b, u = mark(num.loc[r, cols_g])
+                best.loc[r, cols_g], second.loc[r, cols_g] = b.values, u.values
+    elif bold is not None:
+        raise ValueError(f"bold must be 'column', 'row' or None, not {bold!r}")
     lines = []
     if table_env:
         lines += [r"\begin{table}[ht]", r"\centering"]
         if caption:
-            lines.append(rf"\caption{{{latex_escape(caption)}}}")
+            lines.append(rf"\caption{{{latex_escape(caption) if escape_caption else caption}}}")
         if label:
             lines.append(rf"\label{{{label}}}")
     lines += [rf"\begin{{tabular}}{{l{'c' * len(cols)}}}", r"\toprule"]
@@ -1313,8 +1332,10 @@ def results_latex(cells: ResultCells, caption: Optional[str] = None, label: Opti
         row = [latex_escape(r)]
         for c in cols:
             s = latex_escape(cells.text.at[r, c])
-            if best.at[r, c] and not (cells.max_row and i == nrows - 1):
+            if best.at[r, c]:
                 s = rf"\textbf{{{s}}}"
+            elif second.at[r, c]:
+                s = rf"\underline{{{s}}}"
             d = cells.delta.at[r, c]
             if show_delta and pd.notna(d):
                 rgb = ",".join(str(v) for v in colors.at[r, c])
