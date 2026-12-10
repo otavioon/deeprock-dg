@@ -29,6 +29,16 @@ rsc_fixed:
   batch_size_finder: false
   reduce_lr_on_plateau: false
 
+# rsc_fixed with a short warm-up: RSC starts after 1 epoch of plain ERM (rsc_fixed: 5)
+rsc_warmup1_fixed:
+  algorithm: rsc
+  algorithm_kwargs:
+    rsc_f_drop_factor: 0.333
+    rsc_b_drop_factor: 0.333
+    warmup_epochs: 1
+  batch_size_finder: false
+  reduce_lr_on_plateau: false
+
 # RSC with a low / high drop rate (rsc_fixed: 33.3%): fraction of the features
 # (f) and of the batch (b) challenged per step
 rsc_drop13_fixed:
