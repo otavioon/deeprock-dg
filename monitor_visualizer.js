@@ -118,8 +118,87 @@ function vzLoad() {
   } catch (e) { /* storage unavailable */ }
 }
 function vzSave() {
-  try { localStorage.setItem(VZ_KEY, JSON.stringify({ groups: vz.groups, target: vz.target, pick: vz.pick, sel: vz.sel })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(VZ_KEY, vzJSON({ groups: vz.groups, target: vz.target, pick: vz.pick, sel: vz.sel })); } catch (e) { /* ignore */ }
 }
+// JSON without the runtime fields ("_data", "_render", "_allStats", ...: loaded arrays, caches)
+const vzJSON = (obj, space) => JSON.stringify(obj, (k, v) => (k.startsWith("_") ? undefined : v), space);
+const vzClone = obj => JSON.parse(vzJSON(obj));
+
+// ---------------------------------------------------------------------- //
+// Import / export (JSON files): the whole visualizer or single groups
+// ---------------------------------------------------------------------- //
+const VZ_FILE_TYPE = "deeprock-visualizer";
+function vzDownload(name, obj) {
+  const url = URL.createObjectURL(new Blob([vzJSON(obj, 1)], { type: "application/json" }));
+  const a = el("a", { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const vzStamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+const vzSlug = t => String(t || "group").replace(/[^\w.-]+/g, "_").slice(0, 60);
+function vzExportAll() {
+  vzDownload(`visualizer_${vzStamp()}.json`, { type: VZ_FILE_TYPE, version: 1, scope: "all", exported: new Date().toISOString(),
+    groups: vz.groups, target: vz.target, pick: vz.pick, sel: vz.sel });
+}
+function vzExportGroup(g) {
+  vzDownload(`visualizer_group_${vzSlug(g.name)}_${vzStamp()}.json`, { type: VZ_FILE_TYPE, version: 1, scope: "groups",
+    exported: new Date().toISOString(), groups: [g] });
+}
+// fresh ids + default values for missing keys (files from older versions)
+function vzAdoptGroup(raw) {
+  const g = { ...vzNewGroup(raw.name), ...vzClone(raw), id: vz.seq++ };
+  g.zoom = g.zoom || { s: 1, x: 0, y: 0 };
+  g.panels = (Array.isArray(raw.panels) ? raw.panels : []).filter(p => p && Array.isArray(p.items)).map(p => {
+    const d = vzNewPanel(p.kind || "run", []);
+    return { ...d, ...vzClone(p), id: vz.seq++, colors: { ...d.colors, ...(p.colors || {}) } };
+  });
+  return g;
+}
+// mode: "replace" | "append"; returns a summary text
+function vzImport(obj, mode) {
+  if (!obj || obj.type !== VZ_FILE_TYPE || !Array.isArray(obj.groups)) throw new Error("not a visualizer file (type deeprock-visualizer)");
+  const groups = obj.groups.map(vzAdoptGroup);
+  if (mode === "replace") {
+    vz.groups = groups;
+    if (obj.pick) vz.pick = { q: "", facets: {}, sort: "name", ...obj.pick };
+    if (obj.sel) vz.sel = { a: "", b: "", n: [], ...obj.sel };
+  } else vz.groups.push(...groups);
+  vz.target = groups[0]?.id ?? vz.target;
+  const known = new Set(vzRuns().flatMap(r => r.predictions.map(pr => `${r.id}|${pr}`)));
+  const items = groups.flatMap(g => g.panels.flatMap(p => p.items.map(vzItemKey)));
+  const missing = [...new Set(items.filter(k => !known.has(k)))];
+  vzSave(); vzRenderScreen();
+  return `${groups.length} group(s), ${groups.reduce((a, g) => a + g.panels.length, 0)} panel(s) imported` +
+    (missing.length ? `; ${missing.length} config(s) not found in the watched log folders (add their folder, or the panels show an error):\n${missing.map(k => k.replace("|", "  [") + "]").join("\n")}` : "");
+}
+// file picker -> import; scope "all" asks replace vs append
+function vzImportDialog(defaultMode = "ask") {
+  const input = el("input", { type: "file", accept: ".json,application/json", style: "display:none" });
+  input.addEventListener("change", async () => {
+    const f = input.files[0]; input.remove();
+    if (!f) return;
+    try {
+      const obj = JSON.parse(await f.text());
+      let mode = defaultMode;
+      if (mode === "ask") mode = obj.scope === "all" && vz.groups.length
+        ? (confirm(`Import "${f.name}" (${(obj.groups || []).length} group(s)).\n\nOK: replace the current groups\nCancel: add them after the current groups`) ? "replace" : "append")
+        : "append";
+      alert(vzImport(obj, mode));
+    } catch (e) { alert(`Import failed: ${e.message || e}`); }
+  });
+  document.body.append(input); input.click();
+}
+async function vzCopyGroup(g) {
+  const text = vzJSON({ type: VZ_FILE_TYPE, version: 1, scope: "groups", groups: [g] });
+  try { await navigator.clipboard.writeText(text); alert(`Group "${g.name}" copied as JSON: paste it with "Paste" in the Visualizer toolbar.`); }
+  catch (e) { prompt("Copy this JSON:", text); }
+}
+function vzPasteDialog() {
+  const text = prompt("Paste a visualizer / group JSON:");
+  if (!text) return;
+  try { alert(vzImport(JSON.parse(text), "append")); } catch (e) { alert(`Import failed: ${e.message || e}`); }
+}
+
 const vzGroupOf = panel => vz.groups.find(g => g.panels.includes(panel));
 function vzTargetGroup() {
   let g = vz.groups.find(x => x.id === vz.target);
@@ -705,12 +784,18 @@ function vzToolbar() {
   newGroup.addEventListener("click", () => { const g = vzNewGroup(); vz.groups.push(g); vz.target = g.id; vzSave(); vzRenderScreen(); });
   const clearAll = el("button", { class: "btn ghost", type: "button", text: "Remove all", title: "Remove every group and panel" });
   clearAll.addEventListener("click", () => { if (confirm("Remove every group and panel of the visualizer?")) { vz.groups = []; vz.target = null; vzSave(); vzRenderScreen(); } });
+  const ioBtn = (text, title, fn) => { const x = el("button", { class: "btn ghost", type: "button", title, text }); x.addEventListener("click", fn); return x; };
+  const io = [
+    ioBtn("Export", "Save every group and panel (configs, views, styles) to a JSON file", vzExportAll),
+    ioBtn("Import", "Load a visualizer or group JSON file (replace or add)", () => vzImportDialog()),
+    ioBtn("Paste", "Add groups from JSON text (e.g. copied with ⎘ on a group)", vzPasteDialog),
+  ];
   const n = vzRuns().length;
   return el("div", { class: "vz-bar" },
     el("div", { class: "row", style: "width:100%;gap:8px;flex-wrap:wrap" },
       el("b", { text: "Visualizer" }),
       el("span", { class: "vz-note", text: n ? `${n} run(s) with predictions (predict_best_runs.py). Pickers: search, filter by dataset/model/algorithm…, sort by test metric.` : "No run with predictions: run predict_best_runs.py (evaluate/<name>/predictions/PREDICT_DONE)." }),
-      el("span", { class: "spacer", style: "flex:1" }), newGroup, clearAll),
+      el("span", { class: "spacer", style: "flex:1" }), ...io, newGroup, clearAll),
     el("div", { class: "row", style: "width:100%;gap:8px;flex-wrap:wrap;align-items:center" },
       kind, aBox, bBox, nBox, view, underBox, el("span", { class: "vz-note", text: "to" }), groupSel, add, msg));
 }
@@ -789,10 +874,12 @@ function vzGroupNode(g, gi) {
     btn("↑", "Move group up", () => { if (gi > 0) { vz.groups.splice(gi - 1, 0, vz.groups.splice(gi, 1)[0]); vzSave(); vzRenderScreen(); } }),
     btn("↓", "Move group down", () => { if (gi < vz.groups.length - 1) { vz.groups.splice(gi + 1, 0, vz.groups.splice(gi, 1)[0]); vzSave(); vzRenderScreen(); } }),
     btn("⧉", "Duplicate group", () => {
-      const copy = JSON.parse(JSON.stringify(g)); copy.id = vz.seq++; copy.name = `${g.name} (copy)`;
+      const copy = vzClone(g); copy.id = vz.seq++; copy.name = `${g.name} (copy)`;
       for (const p of copy.panels) p.id = vz.seq++;
       vz.groups.splice(gi + 1, 0, copy); vzSave(); vzRenderScreen();
     }),
+    btn("⤓", "Export this group to a JSON file", () => vzExportGroup(g)),
+    btn("⎘", "Copy this group as JSON (clipboard)", () => vzCopyGroup(g)),
     btn("✕", "Remove group", () => { if (!g.panels.length || confirm(`Remove group "${g.name}" and its ${g.panels.length} panel(s)?`)) { vz.groups.splice(gi, 1); vzSave(); vzRenderScreen(); } }));
   node.append(head);
   if (g.collapsed) return node;
@@ -849,7 +936,7 @@ function vzPanelNode(g, p, pi) {
     btn("◂", "Move left", () => { if (pi > 0) vzMovePanel(p, g, pi - 1); }),
     btn("▸", "Move right", () => { if (pi < g.panels.length - 1) vzMovePanel(p, g, pi + 2); }),
     moveTo,
-    btn("⧉", "Copy panel (same configs, edit its view)", () => { const c = JSON.parse(JSON.stringify(p)); c.id = vz.seq++; g.panels.splice(pi + 1, 0, c); vzSave(); vzRenderScreen(); }),
+    btn("⧉", "Copy panel (same configs, edit its view)", () => { const c = vzClone(p); c.id = vz.seq++; g.panels.splice(pi + 1, 0, c); vzSave(); vzRenderScreen(); }),
     btn("✕", "Remove panel", () => { g.panels.splice(pi, 1); vzSave(); vzRenderScreen(); }));
   const view = el("div", { class: `vz-view${p.smooth ? "" : " pixelated"}`, style: "height:200px" },
     el("canvas"), el("div", { class: "cross" }), el("div", { class: "msg", text: "Loading…" }));

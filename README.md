@@ -713,6 +713,13 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
   in the toolbar, or ⚙ → *Overlay on seismic*, with its opacity). Ignored
   pixels show the seismic only. Older predictions need
   `predict_best_runs.py --add-images` first.
+- **Import / export:** **Export** saves every group and panel to a JSON file:
+  configs, views, styles, samples and zoom. **Import** loads such a file: a
+  whole-visualizer file can replace the current groups or be added after
+  them; group files are added. ⤓ on a group exports only that group, and ⎘
+  copies it as JSON for **Paste** (e.g. into another browser or monitor).
+  Imported panels get new ids. Configs that are not in the watched log
+  folders are listed (add their folder to show them).
 - **Style:** ⚙ on a panel sets its colormaps (discrete / continuous, reversed),
   value range, edges, comparison colors and more. These settings can be
   applied to the whole group or to all panels.
