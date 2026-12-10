@@ -210,6 +210,8 @@
   .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
   body[data-screen="board"] .charts-only { display: none !important; }
   body:not([data-screen="board"]) .board-only { display: none !important; }
+  body[data-screen="viz"] .charts-only { display: none !important; }
+  body:not([data-screen="viz"]) .viz-only { display: none !important; }
 
   /* ---------- leaderboard ---------- */
   .board-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); padding: 16px 18px 14px; }
@@ -459,6 +461,7 @@
       </button>
       <button role="tab" data-screen="charts" aria-selected="true">Charts</button>
       <button role="tab" data-screen="board" aria-selected="false">Leaderboard</button>
+      <button role="tab" data-screen="viz" aria-selected="false" title="Test-set predictions (predict_best_runs.py) of runs that have them">Visualizer</button>
     </div>
     <div class="toolbar">
       <div class="seg charts-only" role="group" aria-label="X axis">
@@ -515,9 +518,12 @@
     <div id="welcome" class="charts-only"></div>
     <div class="panes charts-only" id="panes"></div>
     <section id="board" class="board-only" aria-label="Leaderboard"></section>
+    <section id="viz" class="viz-only" aria-label="Prediction visualizer"></section>
   </main>
 </div>
 
+<!-- Prediction visualizer (Visualizer tab); its functions are called by the page below -->
+<script src="monitor_visualizer.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -714,6 +720,7 @@ async function refreshAll() {
   try {
     const runs = await api("api/runs");
     state.runs = runs.runs; state.roots = runs.roots; state.serverTime = runs.time;
+    if (typeof vzRunsChanged === "function") vzRunsChanged();   // Visualizer: runs with predictions
     state.canDelete = runs.can_delete !== false;
     const known = new Set(state.runs.map(r => r.id));
     const before = state.selected.length;
@@ -1778,6 +1785,7 @@ function setSidebar(collapsed) {
 function applyScreen() {
   document.body.dataset.screen = state.screen;
   document.querySelectorAll(".tabs [data-screen]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.screen === state.screen)));
+  if (state.screen === "viz" && typeof vzShow === "function") vzShow();   // monitor_visualizer.js
 }
 
 function boardRunIds() {
@@ -2562,7 +2570,9 @@ async function deleteRunFolders(runs, button) {
 
 function runKeyCell(r, label) {
   const sel = !r.group && state.selected.includes(r.id);
-  return el("span", { class: "run-key-cell" }, sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: label }));
+  // ▣: the run has test-set predictions -> add it to the Visualizer (monitor_visualizer.js)
+  const viz = typeof vizIcon === "function" ? vizIcon(r) : null;
+  return el("span", { class: "run-key-cell" }, sel ? lineKey(slotColor(r.id), [], 14) : el("span", { class: "key-space" }), el("span", { text: label }), viz);
 }
 
 function attachColumnResize(handle, col, column) {

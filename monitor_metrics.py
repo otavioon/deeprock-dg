@@ -22,21 +22,29 @@ unless `--host` says otherwise. It only reads metrics.csv files of runs found
 under the given folders (or folders added from the page). The x after a
 folder name in the page stops watching it (nothing is deleted).
 
+The Visualizer tab (monitor_visualizer.js) shows the test-set predictions
+written by predict_best_runs.py (<run>/evaluate/<name>/predictions/<i>.npz):
+predicted labels, probabilities, ground truth, comparisons between runs.
+
 The leaderboard's "Delete…" button removes run folders (rm -rf). The server
 only deletes folders it listed as runs, inside its log folders, and then the
 parent folders left empty (up to the log folder). `--no-delete` disables it.
 """
 
 import argparse
+import ast
 import csv
+import gzip
 import json
 import math
 import os
 import shutil
 import sys
 import threading
+import struct
 import time
 import webbrowser
+import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +54,8 @@ from urllib.parse import parse_qs, urlparse
 # The page sits next to this script (resolved at run time, so the server works
 # from any working directory; no absolute path is stored anywhere).
 HTML_FILE = Path(__file__).parent / "monitor_metrics.html"
+# Prediction visualizer (Visualizer tab), loaded by the page
+VIZ_FILE = Path(__file__).parent / "monitor_visualizer.js"
 DEFAULT_ROOTS = ["logs", "logs_fewshot", "logs_fewshot_sfm", "logs_teste"]
 # x-axis columns: never plotted as metrics
 INDEX_COLUMNS = {"epoch", "step"}
@@ -161,6 +171,8 @@ class MetricsStore:
             "evaluated": evaluated,
             # an evaluation older than the training it should evaluate (check_status.py "anomaly")
             "anomaly": bool(eval_mtimes and metrics_mtime and metrics_mtime > max(eval_mtimes)),
+            # evaluate/<name>/predictions written by predict_best_runs.py (finished ones)
+            "predictions": sorted(p.parent.parent.name for p in (run_dir / "evaluate").glob("*/predictions/PREDICT_DONE")),
             **self._planned(run_dir),
         }
 
@@ -314,6 +326,17 @@ class MetricsStore:
                 self.runs.pop(run_id, None)
         return {"deleted": deleted, "errors": errors}
 
+    def run_dir(self, run_id: str) -> Path:
+        with self.lock:
+            run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            self.scan()
+            with self.lock:
+                run_dir = self.runs.get(run_id)
+        if run_dir is None:
+            raise KeyError(run_id)
+        return run_dir
+
     def evaluations(self, run_id: str) -> dict:
         """{ckpt_name: {"vals": {...}, "mtime"}} for every evaluate/<ckpt>/metrics.csv of the run."""
         with self.lock:
@@ -339,6 +362,118 @@ class MetricsStore:
             if data is not None:
                 out[path.parent.name] = {**data, "mtime": stat.st_mtime}
         return {"id": run_id, "evaluations": out}
+
+
+# ---------------------------------------------------------------------- #
+# Predictions (predict_best_runs.py): <run>/evaluate/<name>/predictions/<i>.npz
+# ---------------------------------------------------------------------- #
+def _read_npy(data: bytes) -> Tuple[dict, bytes]:
+    """(header {descr, fortran_order, shape}, raw array bytes) of a .npy file."""
+    if data[:6] != b"\x93NUMPY":
+        raise ValueError("not a .npy file")
+    major = data[6]
+    if major == 1:
+        (hlen,), start = struct.unpack("<H", data[8:10]), 10
+    else:
+        (hlen,), start = struct.unpack("<I", data[8:12]), 12
+    header = ast.literal_eval(data[start:start + hlen].decode("latin1"))
+    return header, data[start + hlen:]
+
+
+def _pred_dir(run_dir: Path, pred: str) -> Path:
+    if not pred or "/" in pred or "\\" in pred or pred.startswith("."):
+        raise ValueError(f"invalid predictions name: {pred!r}")
+    path = run_dir / "evaluate" / pred / "predictions"
+    if not path.is_dir():
+        raise FileNotFoundError(f"No predictions in {path}")
+    return path
+
+
+def _simple_yaml(text: str) -> dict:
+    """Top-level `key: scalar` pairs of a YAML file (info.yaml), no dependency."""
+    out = {}
+    for line in text.splitlines():
+        if not line or line[0] in " -#" or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        value = value.strip().strip("'\"")
+        if not value:
+            continue
+        try:
+            out[key.strip()] = ast.literal_eval(value)
+        except (ValueError, SyntaxError):
+            out[key.strip()] = {"true": True, "false": False, "null": None}.get(value, value)
+    return out
+
+
+def prediction_info(run_dir: Path, pred: str) -> dict:
+    """Summary of a predictions folder: info.yaml (scalars), number of
+    samples, arrays and their dtype/shape (from sample 0)."""
+    path = _pred_dir(run_dir, pred)
+    info = {}
+    if (path / "info.json").is_file():
+        info = json.loads((path / "info.json").read_text(encoding="utf-8"))
+    elif (path / "info.yaml").is_file():
+        info = _simple_yaml((path / "info.yaml").read_text(encoding="utf-8"))
+    samples = []
+    if (path / "index.csv").is_file():
+        with open(path / "index.csv", newline="", encoding="utf-8") as f:
+            samples = [r for r in csv.DictReader(f)]
+    if not samples:
+        files = sorted(path.glob("*.npz"), key=lambda p: int(p.stem) if p.stem.isdigit() else -1)
+        samples = [{"sample_no": p.stem, "file": p.name} for p in files if p.stem.isdigit()]
+    arrays = {}
+    if samples:
+        with zipfile.ZipFile(path / samples[0]["file"]) as z:
+            for name in z.namelist():
+                with z.open(name) as f:
+                    head = f.read(512)
+                try:
+                    header, _ = _read_npy(head)
+                except (ValueError, SyntaxError):
+                    continue
+                arrays[name[:-4] if name.endswith(".npy") else name] = {
+                    "dtype": header["descr"], "shape": list(header["shape"])}
+    prob = arrays.get("prob", {}).get("shape") or []
+    return {
+        "pred": pred,
+        "num_samples": len(samples),
+        "task": info.get("task"),
+        "task_type": info.get("task_type"),
+        "num_classes": prob[0] if len(prob) == 3 else None,
+        "binary_threshold": info.get("binary_threshold"),
+        "main_metric": info.get("main_metric"),
+        "checkpoint": info.get("checkpoint"),
+        "arrays": arrays,
+        "shapes": sorted({s.get("shape") for s in samples if s.get("shape")}),
+    }
+
+
+def prediction_sample(run_dir: Path, pred: str, sample: int, names: List[str]) -> bytes:
+    """Arrays of one sample as one binary blob: uint32 (little endian) JSON
+    header length, the JSON header {"arrays": {name: {dtype, shape, offset,
+    nbytes, fortran}}} padded to 8 bytes, then the raw arrays (8-byte aligned)."""
+    path = _pred_dir(run_dir, pred) / f"{int(sample)}.npz"
+    if not path.is_file():
+        raise FileNotFoundError(f"No sample {sample} in {path.parent}")
+    chunks, meta, offset = [], {}, 0
+    with zipfile.ZipFile(path) as z:
+        available = {n[:-4] if n.endswith(".npy") else n: n for n in z.namelist()}
+        for name in names:
+            if name not in available:
+                continue
+            header, raw = _read_npy(z.read(available[name]))
+            pad = (-offset) % 8
+            if pad:
+                chunks.append(b"\0" * pad)
+                offset += pad
+            meta[name] = {"dtype": header["descr"], "shape": list(header["shape"]),
+                          "fortran": bool(header.get("fortran_order")), "offset": offset, "nbytes": len(raw)}
+            chunks.append(raw)
+            offset += len(raw)
+    head = json.dumps({"arrays": meta, "sample": int(sample)}).encode("utf-8")
+    head += b" " * ((-(4 + len(head))) % 8)
+    return struct.pack("<I", len(head)) + head + b"".join(chunks)
 
 
 class ViewsStore:
@@ -431,6 +566,21 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
         def _json(self, payload, status=HTTPStatus.OK):
             self._send(status, json.dumps(payload).encode("utf-8"), "application/json")
 
+        def _send_binary(self, body: bytes):
+            """Binary body, gzip-compressed when the browser accepts it
+            (predictions compress well; helps through an ssh tunnel)."""
+            gz = "gzip" in (self.headers.get("Accept-Encoding") or "")
+            if gz:
+                body = gzip.compress(body, compresslevel=1)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store")
+            if gz:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         MAX_BODY = 1 << 20  # 1 MiB
 
         def do_POST(self):
@@ -493,6 +643,12 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                     url_path = "/api/views"
                 elif path.endswith("/api/settings"):
                     url_path = "/api/settings"
+                elif path.endswith("/api/pred_info"):
+                    url_path = "/api/pred_info"
+                elif path.endswith("/api/pred_sample"):
+                    url_path = "/api/pred_sample"
+                elif path.endswith("/monitor_visualizer.js"):
+                    url_path = "/monitor_visualizer.js"
                 elif path.endswith("/") or path.endswith("/index.html"):
                     url_path = "/"
                 else:
@@ -526,6 +682,25 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                         self._json({"error": str(e.args[0])}, HTTPStatus.BAD_REQUEST)
                 elif url_path == "/api/settings":
                     self._json({"settings": views.get_settings()})
+                elif url_path == "/monitor_visualizer.js":
+                    if not VIZ_FILE.is_file():
+                        self._send(HTTPStatus.NOT_FOUND, b"// monitor_visualizer.js not found", "text/javascript")
+                    else:
+                        self._send(HTTPStatus.OK, VIZ_FILE.read_bytes(), "text/javascript; charset=utf-8")
+                elif url_path == "/api/pred_info":
+                    out = {}
+                    for item in query.get("item", []):   # "<run id>|<predictions name>"
+                        run_id, _, pred = item.rpartition("|")
+                        try:
+                            out[item] = prediction_info(store.run_dir(run_id), pred)
+                        except (KeyError, OSError, ValueError, zipfile.BadZipFile) as e:
+                            out[item] = {"error": str(e)}
+                    self._json({"items": out})
+                elif url_path == "/api/pred_sample":
+                    run_dir = store.run_dir(query.get("run", [""])[0])
+                    names = [n for n in query.get("arrays", ["pred,label"])[0].split(",") if n]
+                    self._send_binary(prediction_sample(run_dir, query.get("pred", [""])[0],
+                                                        int(query.get("sample", ["0"])[0]), names))
                 elif url_path == "/api/views":
                     self._json({"file": str(views.path), "views": views.list()})
                 elif url_path == "/api/metrics":
@@ -547,7 +722,7 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                     self._json({"runs": out, "time": time.time()})
                 else:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
-            except FileNotFoundError as e:
+            except (FileNotFoundError, KeyError, ValueError, zipfile.BadZipFile) as e:
                 self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             except Exception as e:  # keep serving
                 self._json({"error": repr(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
