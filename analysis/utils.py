@@ -1029,6 +1029,52 @@ def apply_selection(df: pd.DataFrame, selected: pd.DataFrame, on: Optional[Seque
     return out
 
 
+def best_runs(runs: pd.DataFrame, selected: Optional[pd.DataFrame], metric,
+              by: Sequence[str] = ("model", "algo_name", "task", "dataset_name", "dataset_config"),
+              key: Sequence[str] = ("task", "dataset_name"), mode: str = "max",
+              eval_ckpt: str = "best_val", all_metrics: bool = True) -> pd.DataFrame:
+    """The best run (run_no) of each `by` group on a per-run metric (e.g. the
+    test IoU), among the runs of the configurations in `selected`
+    (select_hyperparams output; None: every run). `metric`: a name, or a dict
+    "<task>/<dataset_name>" -> name or (name, "max" | "min"), optional "default".
+    Adds what is needed to find the run again: `run_id`
+    (<run>/<task>/<dataset>/<run_no>, relative to log_dir), `run_dir`
+    (absolute), `ckpt_dir` (<run_dir>/checkpoints), `eval_ckpt`, plus
+    `best_metric` / `best_value` / `n_candidates`. all_metrics: every final
+    metric of evaluate/<eval_ckpt>/metrics.csv (test_f1-*, test_miou-*, ...),
+    not only the ones loaded in `runs`."""
+    df = apply_selection(runs, selected) if selected is not None else runs.copy()
+    key, by = list(key), list(by)
+    rows = []
+    for _, g in df.groupby(by, dropna=False, sort=True):
+        k = "/".join(str(g.iloc[0][c]) for c in key)
+        spec = _per_key(metric, k, "best-run metric")
+        m, md = (spec if isinstance(spec, (tuple, list)) else (spec, mode))
+        if m not in g.columns:
+            raise KeyError(f"{k}: {m!r} not in the runs table (metrics: {runs.attrs.get('metrics')})")
+        vals = pd.to_numeric(g[m], errors="coerce")
+        if vals.notna().sum() == 0:
+            continue
+        r = g.loc[vals.idxmax() if md == "max" else vals.idxmin()].copy()
+        r["best_metric"], r["best_value"], r["n_candidates"] = f"{md} {m}", float(vals.loc[r.name]), int(vals.notna().sum())
+        rows.append(r)
+    out = pd.DataFrame(rows).reset_index(drop=True)
+    if out.empty:
+        return out
+    out["run_id"] = out["run"]                      # already <run name>/<task>/<dataset>/<run_no>
+    out["run_dir"] = [str((Path(d) / i).resolve()) for d, i in zip(out["log_dir"], out["run_id"])]
+    out["ckpt_dir"] = [str(Path(d) / "checkpoints") for d in out["run_dir"]]
+    out["eval_ckpt"] = eval_ckpt
+    if all_metrics:
+        ev = pd.DataFrame([load_evaluation(d, eval_ckpt) or {} for d in out["run_dir"]], index=out.index)
+        ev = ev[[c for c in ev.columns if c not in out.columns]]
+        out = pd.concat([out, ev[sorted(ev.columns)]], axis=1)
+    front = [*by, "run_no", "best_metric", "best_value", "n_candidates", "run_id", "run_dir", "ckpt_dir", "eval_ckpt"]
+    out = out[[c for c in front if c in out.columns] + [c for c in out.columns if c not in front]]
+    out.attrs.update(runs.attrs)
+    return out
+
+
 def results_tables(agg: pd.DataFrame, metric, index: str = "model", columns: str = "algo_name",
                    key: Sequence[str] = ("task", "dataset_name"), fmt: str = "{mean:.2f} ± {std:.2f}",
                    fmt_mean: str = "{mean:.2f}", column_label: Optional[str] = None,
@@ -1076,3 +1122,207 @@ def results_tables(agg: pd.DataFrame, metric, index: str = "model", columns: str
         t.attrs.update({"key": k, "metric": m})
         out[k] = t
     return out
+
+
+# ---------------------------------------------------------------------------
+# Result tables with improvement over a baseline: HTML (notebook) and LaTeX
+# ---------------------------------------------------------------------------
+import colorsys
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ResultCells:
+    """Aligned frames of one result table: `text` ("mean ± std" cells),
+    `num` (means) and `delta` (difference to the baseline column, NaN where
+    none). Columns may be a 2-level MultiIndex (merge_results)."""
+    text: pd.DataFrame
+    num: pd.DataFrame
+    delta: pd.DataFrame
+    max_row: bool = False
+    attrs: dict = field(default_factory=dict)
+
+    def plain(self, delta_fmt: str = "{:+.2f}") -> pd.DataFrame:
+        """Strings "mean ± std (+delta)" (print, CSV)."""
+        out = self.text.copy()
+        for c in out.columns:
+            out[c] = [t if pd.isna(d) else f"{t} ({_fmt_delta(d, delta_fmt)})"
+                      for t, d in zip(self.text[c], self.delta[c])]
+        return out
+
+
+def _fmt_delta(d: float, fmt: str = "{:+.2f}") -> str:
+    return fmt.format(round(float(d), 2) + 0.0)   # no "-0.00"
+
+
+def results_cells(text: pd.DataFrame, num: pd.DataFrame, baseline: Optional[str] = None,
+                  model_names: Optional[Dict[str, str]] = None) -> ResultCells:
+    """ResultCells from a results_tables() table and its numeric=True version.
+    delta[c] = num[c] - num[baseline] (same row), for every column but the
+    baseline; no deltas if baseline is None or not a column. model_names
+    renames the rows."""
+    num = num.astype(float)
+    delta = pd.DataFrame(np.nan, index=num.index, columns=num.columns)
+    if baseline is not None and baseline in num.columns:
+        for c in num.columns:
+            if c != baseline:
+                delta[c] = num[c] - num[baseline]
+    text = text.reindex(index=num.index, columns=num.columns).fillna("–")
+    cells = ResultCells(text.copy(), num, delta, attrs=dict(text.attrs))
+    if model_names:
+        cells = rename_results(cells, index=model_names)
+    return cells
+
+
+def rename_results(cells: ResultCells, index=None, columns=None, level=None) -> ResultCells:
+    """Rename rows / columns of the three frames (dict or function)."""
+    f = lambda df: df.rename(index=index, columns=columns, level=level)
+    return ResultCells(f(cells.text), f(cells.num), f(cells.delta), cells.max_row, dict(cells.attrs))
+
+
+def merge_results(parts: Dict[str, ResultCells], rename_columns=None) -> ResultCells:
+    """Side by side under a top header per part (dict key -> header label):
+    2-level columns (part, column). Rows: union, in order of appearance
+    ("–" where a part has no value). rename_columns renames the lower level
+    (dict or function, e.g. lambda c: c.removesuffix(" (default)"))."""
+    def join(attr, fill):
+        frames = [getattr(c, attr) for c in parts.values()]
+        out = pd.concat(frames, axis=1, keys=list(parts), sort=False)
+        rows = list(dict.fromkeys(r for f in frames for r in f.index))
+        out = out.reindex(rows)
+        return out.fillna(fill) if fill is not None else out
+    cells = ResultCells(join("text", "–"), join("num", None).astype(float), join("delta", None).astype(float))
+    if rename_columns is not None:
+        cells = rename_results(cells, columns=rename_columns, level=1)
+    return cells
+
+
+def add_max(cells: ResultCells, column: bool = True, row: bool = True, fmt: str = "{:.2f}",
+            label: str = "Max") -> ResultCells:
+    """Add a column with the best mean of each row and a row with the best mean
+    of each column (no column for 2-level tables)."""
+    text, num, delta = cells.text.copy(), cells.num.copy(), cells.delta.copy()
+    show = lambda v: fmt.format(v) if pd.notna(v) else "–"
+    if column and num.columns.nlevels == 1:
+        num[label] = cells.num.max(axis=1)
+        text[label] = num[label].map(show)
+        delta[label] = np.nan
+    if row:
+        num.loc[label] = num.max(axis=0)
+        text.loc[label] = num.loc[label].map(show)
+        delta.loc[label] = np.nan
+    return ResultCells(text, num, delta, max_row=row or cells.max_row, attrs=dict(cells.attrs))
+
+
+def improvement_color(d: float, lo: float, hi: float, value: float = 0.7) -> tuple:
+    """RGB (0-255) from red (d = lo, smallest improvement) through yellow to
+    green (d = hi, largest). One value only: green if >= 0, red otherwise."""
+    t = (d - lo) / (hi - lo) if hi > lo else (1.0 if d >= 0 else 0.0)
+    r, g, b = colorsys.hsv_to_rgb(max(0.0, min(1.0, t)) / 3, 1.0, value)
+    return round(r * 255), round(g * 255), round(b * 255)
+
+
+def _delta_colors(cells: ResultCells, value: float = 0.7) -> pd.DataFrame:
+    """Color of each delta, scale per top header (2-level) or per table."""
+    out = pd.DataFrame(None, index=cells.delta.index, columns=cells.delta.columns, dtype=object)
+    groups = (cells.delta.columns.get_level_values(0).unique() if cells.delta.columns.nlevels > 1 else [None])
+    for g in groups:
+        sub = cells.delta if g is None else cells.delta[[g]]
+        vals = pd.to_numeric(pd.Series(np.ravel(sub.values)), errors="coerce").dropna()
+        if vals.empty:
+            continue
+        lo, hi = vals.min(), vals.max()
+        for c in sub.columns:
+            out[c] = [None if pd.isna(d) else improvement_color(d, lo, hi, value) for d in sub[c]]
+    return out
+
+
+def results_html(cells: ResultCells, show_delta: bool = True, delta_fmt: str = "{:+.2f}"):
+    """pandas Styler of the table, deltas colored (red: smallest improvement of
+    the task/dataset, green: largest), Max row in bold."""
+    from html import escape
+    colors = _delta_colors(cells)
+    html = cells.text.astype(str)
+    html = html.map(escape) if hasattr(html, "map") else html.applymap(escape)
+    if show_delta:
+        for c in html.columns:
+            html[c] = [h if pd.isna(d) else
+                       f'{h} <span style="color: rgb{tuple(col)}; font-weight: 600">({_fmt_delta(d, delta_fmt)})</span>'
+                       for h, d, col in zip(html[c], cells.delta[c], colors[c])]
+    styler = html.style
+    styler = styler.set_table_styles([{"selector": "th.col_heading", "props": "text-align: center"},
+                                      {"selector": "td", "props": "text-align: center; white-space: nowrap"}])
+    if cells.max_row and len(html.index):
+        styler = styler.set_properties(subset=pd.IndexSlice[[html.index[-1]], :], **{"font-weight": "bold"})
+    return styler
+
+
+_LATEX_ESCAPE = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
+                 "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+
+
+def latex_escape(text) -> str:
+    s = "".join(_LATEX_ESCAPE.get(ch, ch) for ch in str(text))
+    return s.replace("±", r"$\pm$").replace("–", "--").replace("Δ", r"$\Delta$").replace("×", r"$\times$")
+
+
+def results_latex(cells: ResultCells, caption: Optional[str] = None, label: Optional[str] = None,
+                  index_label: Optional[str] = None, show_delta: bool = True, delta_fmt: str = "{:+.2f}",
+                  small_delta: bool = True, table_env: bool = True, bold_best: bool = False) -> str:
+    r"""LaTeX table (booktabs + xcolor): 2-level columns become
+    \multicolumn headers with \cmidrule; deltas in \textcolor (red: smallest
+    improvement of the task/dataset, green: largest); a \midrule before the
+    Max row. bold_best: the best mean of each top-header group per row in bold.
+    Needs \usepackage{booktabs} and \usepackage[table]{xcolor} (or xcolor)."""
+    colors = _delta_colors(cells)
+    two = cells.text.columns.nlevels > 1
+    cols = list(cells.text.columns)
+    nrows = len(cells.text.index)
+    best = pd.DataFrame(False, index=cells.num.index, columns=cells.num.columns)
+    if bold_best:
+        groups = (cells.num.columns.get_level_values(0).unique() if two else [None])
+        for g in groups:
+            sub = cells.num if g is None else cells.num[[g]]
+            mx = sub.max(axis=1)
+            for c in sub.columns:
+                best[c] = best[c] | (sub[c] == mx) & sub[c].notna()
+    lines = []
+    if table_env:
+        lines += [r"\begin{table}[ht]", r"\centering"]
+        if caption:
+            lines.append(rf"\caption{{{latex_escape(caption)}}}")
+        if label:
+            lines.append(rf"\label{{{label}}}")
+    lines += [rf"\begin{{tabular}}{{l{'c' * len(cols)}}}", r"\toprule"]
+    head = latex_escape(index_label if index_label is not None else (cells.text.index.name or "").capitalize())
+    if two:
+        tops, rules, start = [""], [], 2
+        for g in cells.text.columns.get_level_values(0).unique():
+            n = sum(1 for c in cols if c[0] == g)
+            tops.append(rf"\multicolumn{{{n}}}{{c}}{{{latex_escape(g)}}}")
+            rules.append(rf"\cmidrule(lr){{{start}-{start + n - 1}}}")
+            start += n
+        lines += [" & ".join(tops) + r" \\", "".join(rules)]
+        lines.append(" & ".join([head] + [latex_escape(c[1]) for c in cols]) + r" \\")
+    else:
+        lines.append(" & ".join([head] + [latex_escape(c) for c in cols]) + r" \\")
+    lines.append(r"\midrule")
+    for i, r in enumerate(cells.text.index):
+        if cells.max_row and i == nrows - 1:
+            lines.append(r"\midrule")
+        row = [latex_escape(r)]
+        for c in cols:
+            s = latex_escape(cells.text.at[r, c])
+            if best.at[r, c] and not (cells.max_row and i == nrows - 1):
+                s = rf"\textbf{{{s}}}"
+            d = cells.delta.at[r, c]
+            if show_delta and pd.notna(d):
+                rgb = ",".join(str(v) for v in colors.at[r, c])
+                dt = rf"\textcolor[RGB]{{{rgb}}}{{({_fmt_delta(d, delta_fmt)})}}"
+                s += " " + (rf"{{\scriptsize {dt}}}" if small_delta else dt)
+            row.append(s)
+        lines.append(" & ".join(row) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    if table_env:
+        lines.append(r"\end{table}")
+    return "\n".join(lines) + "\n"
