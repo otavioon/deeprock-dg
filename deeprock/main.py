@@ -414,9 +414,11 @@ def benchmark(
         **(algorithm_kwargs or {}),
     )
 
-    # Dry run only checks model instantiation and compatibility with input
+    # Dry run only checks model instantiation and compatibility with input.
+    # Returns the task (data set up) and the model, e.g. to load a checkpoint
+    # and predict (predict_best_runs.py).
     if dry_run:
-        return
+        return deeprock_task, algorithm_module
 
     # Same layout as before the algorithm API (<logs_dir>/<task>/<execution_id>).
     # Callers distinguish algorithms/configs through `logs_dir` itself.
