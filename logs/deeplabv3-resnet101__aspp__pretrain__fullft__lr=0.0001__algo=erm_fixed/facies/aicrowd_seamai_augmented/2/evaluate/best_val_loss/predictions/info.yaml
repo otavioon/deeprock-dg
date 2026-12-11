@@ -1,0 +1,54 @@
+run_id: deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai_augmented/2
+run_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai_augmented/2
+csv: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv
+csv_row: 14
+checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai_augmented/2/checkpoints/best-val-epoch=07-step=1120-val_loss=0.0707.ckpt
+ckpt: best_val
+task: facies:aicrowd_seamai_augmented
+task_type: multiclass
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+num_samples: 200
+prob_dtype: float16
+prob: softmax
+pred: argmax
+binary_threshold: null
+sliding_window: false
+keys:
+- prob (C,H,W)
+- pred (H,W)
+- label (H,W), -1 = ignored
+- sample_no
+- image (H,W), original input
+metrics_file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai_augmented/2/evaluate/best_val_loss/metrics.csv
+main_metric: epoch_test_miou-macro
+metrics:
+  epoch_test_f1-macro:
+    recomputed: 0.8337581157684326
+    evaluate: 0.8337581157684326
+    diff: 0.0
+  epoch_test_f1-micro:
+    recomputed: 0.9271701574325562
+    evaluate: 0.9271701574325562
+    diff: 0.0
+  epoch_test_f1-weighted:
+    recomputed: 0.9285300970077515
+    evaluate: 0.9285300970077515
+    diff: 0.0
+  epoch_test_miou-macro:
+    recomputed: 0.7361364364624023
+    evaluate: 0.7361364364624023
+    diff: 0.0
+  epoch_test_miou-micro:
+    recomputed: 0.8642284870147705
+    evaluate: 0.8642284870147705
+    diff: 0.0
+  epoch_test_miou-weighted:
+    recomputed: 0.8720078468322754
+    evaluate: 0.8720078468322754
+    diff: 0.0
+  test_loss:
+    recomputed: 0.29461804032325745
+    evaluate: 0.29461804032325745
+    diff: 0.0
+created: '2026-12-10T17:06:01'
+seconds: 88.7

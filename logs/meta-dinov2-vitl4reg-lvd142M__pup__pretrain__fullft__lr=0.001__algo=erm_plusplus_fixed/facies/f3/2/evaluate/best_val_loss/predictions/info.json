@@ -1,0 +1,65 @@
+{
+ "run_id": "meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/f3/2",
+ "run_dir": "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/f3/2",
+ "csv": "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv",
+ "csv_row": 38,
+ "checkpoint": "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/f3/2/checkpoints/best-val-epoch=45-step=1978-val_loss=0.0926.ckpt",
+ "ckpt": "best_val",
+ "task": "facies:f3",
+ "task_type": "multiclass",
+ "data_dir": "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data",
+ "num_samples": 200,
+ "prob_dtype": "float16",
+ "prob": "softmax",
+ "pred": "argmax",
+ "binary_threshold": null,
+ "sliding_window": false,
+ "keys": [
+  "prob (C,H,W)",
+  "pred (H,W)",
+  "label (H,W), -1 = ignored",
+  "sample_no",
+  "image (H,W), original input"
+ ],
+ "metrics_file": "/tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/f3/2/evaluate/best_val_loss/metrics.csv",
+ "main_metric": "epoch_test_miou-macro",
+ "metrics": {
+  "epoch_test_f1-macro": {
+   "recomputed": 0.8901578783988953,
+   "evaluate": 0.8901578783988953,
+   "diff": 0.0
+  },
+  "epoch_test_f1-micro": {
+   "recomputed": 0.9333729147911072,
+   "evaluate": 0.9333729147911072,
+   "diff": 0.0
+  },
+  "epoch_test_f1-weighted": {
+   "recomputed": 0.933879017829895,
+   "evaluate": 0.933879017829895,
+   "diff": 0.0
+  },
+  "epoch_test_miou-macro": {
+   "recomputed": 0.8104449510574341,
+   "evaluate": 0.8104449510574341,
+   "diff": 0.0
+  },
+  "epoch_test_miou-micro": {
+   "recomputed": 0.8750696182250977,
+   "evaluate": 0.8750696182250977,
+   "diff": 0.0
+  },
+  "epoch_test_miou-weighted": {
+   "recomputed": 0.8823992013931274,
+   "evaluate": 0.8823992013931274,
+   "diff": 0.0
+  },
+  "test_loss": {
+   "recomputed": 0.21077412366867065,
+   "evaluate": 0.21077412366867065,
+   "diff": 0.0
+  }
+ },
+ "created": "2026-12-10T17:19:46",
+ "seconds": 41.6
+}

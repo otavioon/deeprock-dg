@@ -1,0 +1,54 @@
+run_id: meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3/2
+run_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3/2
+csv: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv
+csv_row: 36
+checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3/2/checkpoints/best-val-epoch=07-step=344-val_loss=0.0922.ckpt
+ckpt: best_val
+task: facies:f3
+task_type: multiclass
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+num_samples: 200
+prob_dtype: float16
+prob: softmax
+pred: argmax
+binary_threshold: null
+sliding_window: false
+keys:
+- prob (C,H,W)
+- pred (H,W)
+- label (H,W), -1 = ignored
+- sample_no
+- image (H,W), original input
+metrics_file: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov2-vitl4reg-lvd142M__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3/2/evaluate/best_val_loss/metrics.csv
+main_metric: epoch_test_miou-macro
+metrics:
+  epoch_test_f1-macro:
+    recomputed: 0.8687306046485901
+    evaluate: 0.8687306046485901
+    diff: 0.0
+  epoch_test_f1-micro:
+    recomputed: 0.9244219064712524
+    evaluate: 0.9244219064712524
+    diff: 0.0
+  epoch_test_f1-weighted:
+    recomputed: 0.92644202709198
+    evaluate: 0.92644202709198
+    diff: 0.0
+  epoch_test_miou-macro:
+    recomputed: 0.7808089256286621
+    evaluate: 0.7808089256286621
+    diff: 0.0
+  epoch_test_miou-micro:
+    recomputed: 0.8594651222229004
+    evaluate: 0.8594651222229004
+    diff: 0.0
+  epoch_test_miou-weighted:
+    recomputed: 0.872495710849762
+    evaluate: 0.872495710849762
+    diff: 0.0
+  test_loss:
+    recomputed: 0.2537674605846405
+    evaluate: 0.2537674605846405
+    diff: 0.0
+created: '2026-12-10T17:16:59'
+seconds: 40.1

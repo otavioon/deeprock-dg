@@ -1,0 +1,21 @@
+run_id: sfm-vitmae-vitl-224__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/aicrowd_seamai/1
+run_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm-vitmae-vitl-224__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/aicrowd_seamai/1
+csv: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv
+csv_row: 63
+checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm-vitmae-vitl-224__pup__pretrain__fullft__lr=0.001__algo=erm_plusplus_fixed/facies/aicrowd_seamai/1/checkpoints/best-val-epoch=14-step=2100-val_loss=0.0907.ckpt
+ckpt: best_val
+task: facies:aicrowd_seamai
+task_type: multiclass
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+num_samples: 200
+prob_dtype: float16
+prob: softmax
+sma_weights: true
+sliding_window: false
+keys:
+- prob (C,H,W)
+- pred (H,W)
+- label (H,W), -1 = ignored
+- sample_no
+created: '2026-12-10T16:28:04'
+seconds: 91.6

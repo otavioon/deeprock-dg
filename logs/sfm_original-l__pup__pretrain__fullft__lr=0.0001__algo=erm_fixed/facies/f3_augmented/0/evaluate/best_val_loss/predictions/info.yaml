@@ -1,0 +1,21 @@
+run_id: sfm_original-l__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3_augmented/0
+run_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm_original-l__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3_augmented/0
+csv: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv
+csv_row: 78
+checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm_original-l__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/f3_augmented/0/checkpoints/best-val-epoch=06-step=301-val_loss=0.0951.ckpt
+ckpt: best_val
+task: facies:f3_augmented
+task_type: multiclass
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+num_samples: 200
+prob_dtype: float16
+prob: softmax
+sma_weights: false
+sliding_window: false
+keys:
+- prob (C,H,W)
+- pred (H,W)
+- label (H,W), -1 = ignored
+- sample_no
+created: '2026-12-10T16:40:43'
+seconds: 31.5

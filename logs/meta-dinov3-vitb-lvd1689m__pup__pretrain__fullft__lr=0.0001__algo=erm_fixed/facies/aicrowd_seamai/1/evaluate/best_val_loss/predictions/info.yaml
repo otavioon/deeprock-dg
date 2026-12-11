@@ -1,0 +1,21 @@
+run_id: meta-dinov3-vitb-lvd1689m__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/1
+run_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov3-vitb-lvd1689m__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/1
+csv: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/analysis/best_runs.csv
+csv_row: 33
+checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/meta-dinov3-vitb-lvd1689m__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/1/checkpoints/best-val-epoch=07-step=1120-val_loss=0.0923.ckpt
+ckpt: best_val
+task: facies:aicrowd_seamai
+task_type: multiclass
+data_dir: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/data
+num_samples: 200
+prob_dtype: float16
+prob: softmax
+sma_weights: false
+sliding_window: false
+keys:
+- prob (C,H,W)
+- pred (H,W)
+- label (H,W), -1 = ignored
+- sample_no
+created: '2026-12-10T16:00:15'
+seconds: 78.6
