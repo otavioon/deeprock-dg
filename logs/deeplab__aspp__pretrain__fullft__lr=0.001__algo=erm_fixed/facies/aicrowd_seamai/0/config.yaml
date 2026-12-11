@@ -42,13 +42,12 @@ run_metadata:
     tasks:
     - facies:aicrowd_seamai
     - facies:f3
-    - facies:aicrowd_seamai_augmented
-    - facies:f3_augmented
     lr: 0.001
     algorithm_config: erm_fixed
     stages: train+evaluate
     skip_completed: true
     skip_running: true
+    resume: true
     batch_size_finder: null
     lr_plateau: null
     progress_bar_refresh_rate: null
@@ -73,3 +72,4 @@ batch_size_finder: false
 batch_size_finder_kwargs: {}
 reduce_lr_on_plateau: false
 reduce_lr_on_plateau_kwargs: {}
+resume: true
