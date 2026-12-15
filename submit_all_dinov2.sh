@@ -13,13 +13,13 @@ LRS="1e-3 1e-4"
 ETYPES="regular"
 EXPS="0"        # 0=Pretrained+FT, 1=Pretrained+Freeze (random init is not available for registry models)
 HEADS="pup"
-ALGORITHMS_CONFIGS="erm_fixed rsc_fixed rsc_warmup1_fixed rsc_drop13_fixed rsc_drop60_fixed erm_plusplus_fixed"
+ALGORITHMS_CONFIGS="erm_fixed rsc_fixed"
 # ALGORITHMS_CONFIGS="erm_plusplus_fixed"
 # Training options: "config" = as set per config in algorithm_configs.yaml; on|off overrides
 BSF="config"        # batch size finder
 PLATEAU="config"    # ReduceLROnPlateau
 SKIP_RUNNING="on"   # on: skip runs that are training (TRAIN_START, no TRAIN_DONE)
-SEEDS="0 1 2"
+SEEDS="3 4"
 
 if [[ -z "$MODELS" ]]; then
     echo "No dinov2 model in models_registry.csv"; exit 1
