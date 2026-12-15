@@ -689,10 +689,17 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
   - sort by name or by whole-test-set metric.
   Multi-compare pickers have checkboxes and *Select shown*. ↑/↓/Enter work
   in the search box.
-- **Test performance:** each panel shows the main metric of its runs on the
-  whole test set (e.g. `test miou-macro`, `tgs-iou`), as recomputed by
-  `predict_best_runs.py`. Compare panels also show A−B, and hovering shows
-  all the test metrics.
+- **Metrics strip** (under each panel's title), for each run of the panel:
+  - **test mIoU**: the run's `test_miou-macro` on the whole test set, for its
+    checkpoint (e.g. `best_val`), as recomputed by `predict_best_runs.py`.
+    Binary tasks show their main metric instead (e.g. `tgs-iou`). Hover for
+    all the test metrics.
+  - **sample mIoU · acc**: the mIoU and pixel accuracy of the sample shown.
+  - Compare panels also show the A−B difference of the test metric.
+- **Compare / multi-compare tables:** besides the pixel categories (both
+  correct, only A, ...), a per-run table gives accuracy and mIoU for the
+  sample, for all samples (after *Compute over all samples*, pixels pooled
+  over the test set), and the test mIoU.
 - **Panel kinds:**
   - *prediction*: labels, probability of a class, confidence, entropy or errors;
   - *ground truth*;

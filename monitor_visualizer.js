@@ -310,7 +310,7 @@ function vzNeeds(panel) {
   let a;
   if (panel.kind === "gt") a = ["label"];
   else if (panel.kind === "seismic") a = ["image", "label"];
-  else if (panel.kind === "run" && ["prob", "confidence", "entropy"].includes(panel.view)) a = ["prob", "label"];
+  else if (panel.kind === "run" && ["prob", "confidence", "entropy"].includes(panel.view)) a = ["prob", "pred", "label"];
   else a = ["pred", "label"];
   if (panel.underlay && !a.includes("image")) a.push("image");
   return a;
@@ -384,6 +384,7 @@ function vzRender(panel, data) {
     legend = { type: "discrete", colors: [ok, bad, ign], labels: ["correct", "wrong", "ignored"] };
     Object.assign(stats, vzSegStats(pred, label, Math.max(2, C)));
   } else if (panel.kind === "run") {
+    if (label && data[0].pred) Object.assign(stats, vzSegStats(data[0].pred.data, label, Math.max(2, C)));
     const prob = data[0].prob.data, Cp = data[0].prob.shape[0];
     const vals = new Float32Array(n);
     if (panel.view === "prob") {
@@ -425,6 +426,7 @@ function vzRender(panel, data) {
       cnt[k]++; put(i, col[k]);
     }
     stats.compare = cnt;
+    stats.runs = data.map(d => vzSegStats(d.pred.data, label, Math.max(2, C)));
     legend = { type: "discrete", colors: [col.both, col.onlyA, col.onlyB, col.none], labels: ["both correct", "only A", "only B", "both wrong"] };
   } else if (panel.kind === "multi") {
     const N = data.length, counts = new Array(N + 1).fill(0);
@@ -438,6 +440,7 @@ function vzRender(panel, data) {
       put(i, mode === "allwrong" ? (k === 0 ? cols[0] : gray) : mode === "allright" ? (k === N ? cols[N] : gray) : cols[k]);
     }
     stats.multi = counts;
+    stats.runs = data.map(d => vzSegStats(d.pred.data, label, Math.max(2, C)));
     legend = { type: "discrete", colors: cols, labels: cols.map((_, k) => `${k}/${N}`) };
   }
   if (panel.underlay && panel.kind !== "seismic") {   // colors over the seismic (ignored pixels: seismic only)
@@ -460,6 +463,23 @@ function vzRender(panel, data) {
     }
   }
   return { rgba, H, W, legend, stats };
+}
+// confusion accumulator over many samples: {inter, uni, ok, valid} -> acc / mIoU of the pooled pixels
+function vzConfNew(C) { return { inter: new Float64Array(C), uni: new Float64Array(C), ok: 0, valid: 0 }; }
+function vzConfAdd(a, pred, label) {
+  const C = a.inter.length;
+  for (let i = 0; i < label.length; i++) {
+    const t = label[i]; if (t < 0) continue;
+    const p = pred[i]; a.valid++;
+    if (p === t) { a.ok++; if (t < C) a.inter[t]++; }
+    if (t < C) a.uni[t]++;
+    if (p !== t && p < C) a.uni[p]++;
+  }
+}
+function vzConfStats(a) {
+  let s = 0, k = 0;
+  for (let c = 0; c < a.inter.length; c++) if (a.uni[c] > 0) { s += a.inter[c] / a.uni[c]; k++; }
+  return { acc: a.valid ? a.ok / a.valid : null, miou: k ? s / k : null, valid: a.valid };
 }
 // pixel accuracy and mean IoU (classes present in label or prediction) of one sample
 function vzSegStats(pred, label, C) {
@@ -521,7 +541,13 @@ function vzStyles() {
   .vz-pop .row2 { display: grid; grid-template-columns: 110px 1fr; gap: 6px; align-items: center; }
   .vz-pop .acts { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
   .vz-pop h4 { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
-  .vz-test { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .vz-badge { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 6px; font-size: 11.5px; border-bottom: 1px solid var(--border);
+              font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface); }
+  .vz-badge[hidden] { display: none; }
+  .vz-bm { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+  .vz-bm .tag { font-weight: 700; color: var(--accent); }
+  .vz-bm .smp { color: var(--ink-2); }
+  .vz-metrics h5 { margin: 6px 0 2px; font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
   .vz-pickbtn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 220px; flex: 1; cursor: pointer; }
   .vz-pickbtn.empty { color: var(--ink-3); }
   .vz-pop .vz-pickbtn { min-width: 0; width: 100%; }
@@ -591,6 +617,7 @@ function vzMainMetric(key) {
   const inf = vz.info[key];
   if (!inf || !inf.metrics) return null;
   const names = Object.keys(inf.metrics);
+  if (names.includes("test_miou-macro")) return { name: "test_miou-macro", value: inf.metrics["test_miou-macro"] };
   const k = names.includes(inf.main_metric) ? inf.main_metric : names.find(m => m !== "test_loss");
   return k ? { name: k, value: inf.metrics[k] } : null;
 }
@@ -800,25 +827,40 @@ function vzToolbar() {
       kind, aBox, bBox, nBox, view, underBox, el("span", { class: "vz-note", text: "to" }), groupSel, add, msg));
 }
 
-// whole-test-set metrics of the panel's runs (info.json of the predictions)
-function vzTestLine(box, p) {
+// inline metrics strip under the panel header: test metric of each run on the whole test set
+// (test_miou-macro of its checkpoint, e.g. best_val; recomputed by predict_best_runs.py) and
+// pixel accuracy / mIoU of the shown sample
+const vzMetricName = n => n === "test_miou-macro" ? "mIoU" : n.replace(/^test_/, "");
+function vzCkptName(inf) {
+  if (inf?.ckpt) return inf.ckpt;
+  const f = String(inf?.checkpoint || "").split("/").pop();
+  return f.startsWith("best-val") ? "best_val" : f.startsWith("best-train") ? "best_train" : f.startsWith("last") ? "last" : f || "?";
+}
+function vzBadge(box, p, st) {
   box.replaceChildren();
-  if (p.kind === "gt" || p.kind === "seismic") return;
-  const fmt = v => (+v).toFixed(4);
-  const parts = p.items.map((it, j) => {
-    const inf = vz.info[vzItemKey(it)], mm = vzMainMetric(vzItemKey(it));
-    const tag = p.kind === "compare" ? `${"AB"[j]} ` : p.kind === "multi" ? `${j + 1}: ` : "";
-    if (!mm) return el("span", { text: `${tag}test: –` });
-    const all = Object.entries(inf.metrics).map(([k, v]) => `${k} = ${fmt(v)}`).join("\n");
-    return el("span", { title: `Whole test set (${inf.num_samples} samples)${inf.checkpoint ? `, ${String(inf.checkpoint).split("/").pop()}` : ""}:\n${all}` },
-      `${tag}test ${mm.name.replace(/^test_/, "")} `, el("b", { text: fmt(mm.value) }));
-  });
+  if (p.kind === "gt" || p.kind === "seismic") { box.hidden = true; return; }
+  box.hidden = false;
+  const pc = v => v == null ? "–" : `${(100 * v).toFixed(2)}%`;
+  const one = (it, j, s) => {
+    const key = vzItemKey(it), inf = vz.info[key], mm = vzMainMetric(key);
+    const tag = p.kind === "compare" ? "AB"[j] : p.kind === "multi" ? String(j + 1) : "";
+    const span = el("span", { class: "vz-bm" });
+    if (tag) span.append(el("span", { class: "tag", text: tag }));
+    if (mm) {
+      const all = Object.entries(inf.metrics).map(([k, v]) => `${k} = ${(+v).toFixed(4)}`).join("\n");
+      span.append(el("span", { class: "test", title: `Whole test set (${inf.num_samples} samples), checkpoint ${vzCkptName(inf)}:\n${all}` },
+        `test ${vzMetricName(mm.name)} `, el("b", { text: (+mm.value).toFixed(4) }), el("span", { class: "vz-note", text: ` (${vzCkptName(inf)})` })));
+    } else span.append(el("span", { class: "vz-note", text: "test: –" }));
+    if (s && s.acc != null) span.append(el("span", { class: "smp", title: "This sample: pixel accuracy and mean IoU (classes in label or prediction), ignored pixels excluded" },
+      `sample mIoU ${pc(s.miou)} · acc ${pc(s.acc)}`));
+    return span;
+  };
+  const runs = st.runs || [st];
+  p.items.forEach((it, j) => box.append(one(it, j, runs[j])));
   if (p.kind === "compare") {
     const a = vzMainMetric(vzItemKey(p.items[0])), b = vzMainMetric(vzItemKey(p.items[1]));
-    if (a && b && a.name === b.name) parts.push(el("span", { text: `A−B ${(a.value - b.value >= 0 ? "+" : "")}${(a.value - b.value).toFixed(4)}` }));
+    if (a && b && a.name === b.name) { const d = a.value - b.value; box.append(el("span", { class: "vz-bm" }, `A−B ${d >= 0 ? "+" : ""}${d.toFixed(4)}`)); }
   }
-  box.append(el("span", { class: "vz-note", text: "test set: " }));
-  parts.forEach((x, i) => { if (i) box.append(el("span", { class: "vz-note", text: " · " })); box.append(x); });
 }
 
 function vzRenderScreen(keepToolbar = false) {
@@ -941,9 +983,9 @@ function vzPanelNode(g, p, pi) {
   const view = el("div", { class: `vz-view${p.smooth ? "" : " pixelated"}`, style: "height:200px" },
     el("canvas"), el("div", { class: "cross" }), el("div", { class: "msg", text: "Loading…" }));
   const foot = el("div", { class: "vz-foot" },
-    el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-test" }), el("div", { class: "vz-metrics" }),
+    el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-metrics" }),
     el("div", { class: "vz-own" }));
-  node.append(head, view, foot);
+  node.append(head, el("div", { class: "vz-badge", hidden: true }), view, foot);
   vzAttachInteraction(g, p, view);
   return node;
 }
@@ -1098,7 +1140,7 @@ async function vzDrawPanel(g, p, reload = true) {
     vzApplyZoom(g, p);
     vzLegend(foot.querySelector(".vz-legend"), p, r.legend);
     vzMetrics(foot.querySelector(".vz-metrics"), g, p, r.stats);
-    vzTestLine(foot.querySelector(".vz-test"), p);
+    vzBadge(node.querySelector(".vz-badge"), p, r.stats);
   } catch (e) {
     msg.hidden = false; msg.textContent = `Error: ${e.message || e}`;
   }
@@ -1121,7 +1163,6 @@ const vzPct = (a, b) => (b ? `${(100 * a / b).toFixed(2)}%` : "–");
 function vzMetrics(box, g, p, st) {
   box.replaceChildren();
   if (st.underlay) box.append(el("span", { class: "vz-note", text: st.underlay }));
-  if (st.acc != null) box.append(el("span", { text: `sample: pixel acc ${vzPct(st.acc, 1)} · mIoU ${vzPct(st.miou, 1)}` }));
   if (st.compare || st.multi) {
     const table = el("table");
     const rows = [];
@@ -1144,11 +1185,26 @@ function vzMetrics(box, g, p, st) {
         el("td", { text: k === 0 ? `0 (all wrong)` : k === N ? `${N} (all correct)` : `${k}` }), el("td", { text: String(v) }), el("td", { text: vzPct(v, tot) }),
         el("td", { text: all ? vzPct(all.counts[k], all.total) : "" }))));
     }
+    // accuracy / mIoU of each run: this sample, all samples (pooled pixels), whole test set (checkpoint's test metric)
+    if (st.runs) {
+      const rt = el("table");
+      rt.append(el("tr", {}, el("th", { text: "run" }), el("th", { text: "acc sample" }), el("th", { text: "mIoU sample" }),
+        el("th", { text: "acc all" }), el("th", { text: "mIoU all" }), el("th", { text: "test mIoU", title: "test_miou-macro of the checkpoint (whole test set)" })));
+      st.runs.forEach((r, j) => {
+        const all = p._allStats?.runs?.[j], mm = vzMainMetric(vzItemKey(p.items[j]));
+        rt.append(el("tr", { title: vzRunLabel(p.items[j].run) },
+          el("td", { text: p.kind === "compare" ? "AB"[j] : String(j + 1) }),
+          el("td", { text: vzPct(r.acc, 1) }), el("td", { text: vzPct(r.miou, 1) }),
+          el("td", { text: all ? vzPct(all.acc, 1) : "" }), el("td", { text: all ? vzPct(all.miou, 1) : "" }),
+          el("td", { text: mm ? (+mm.value).toFixed(4) : "–", title: mm ? mm.name : "" })));
+      });
+      box.append(el("h5", { text: "pixel categories" }), table, el("h5", { text: "accuracy / mIoU per run" }), rt);
+    } else box.append(table);
     const run = el("button", { class: "btn ghost", type: "button", text: p._allStats ? "Recompute over all samples" : "Compute over all samples" });
     const prog = el("span", { class: "vz-note" });
     run.addEventListener("click", () => vzAllSamples(g, p, run, prog));
-    box.append(table, el("div", { class: "row", style: "gap:6px" }, run, prog));
-    if (p._allStats) box.append(el("span", { class: "vz-note", text: `all samples: ${p._allStats.samples} samples, ${p._allStats.total.toLocaleString()} valid pixels` }));
+    box.append(el("div", { class: "row", style: "gap:6px" }, run, prog));
+    if (p._allStats) box.append(el("span", { class: "vz-note", text: `all samples: ${p._allStats.samples} samples, ${p._allStats.total.toLocaleString()} valid pixels (acc / mIoU all: pixels pooled over the samples)` }));
   }
 }
 // dataset-level comparison: every sample's predictions (+ label of the first run)
@@ -1158,10 +1214,13 @@ async function vzAllSamples(g, p, button, prog) {
   const N = vzNumSamples(p);
   const acc = p.kind === "compare" ? { both: 0, onlyA: 0, onlyB: 0, none: 0 } : new Array(p.items.length + 1).fill(0);
   let total = 0, done = 0;
+  const C = Math.max(2, vzNumClasses(p) || 0);
+  const confs = p.items.map(() => vzConfNew(C));
   try {
     for (let s = 0; s < N && !p._cancel; s++) {
       const data = await Promise.all(p.items.map((it, j) => vzSample(it, s, j === 0 ? ["pred", "label"] : ["pred"])));
       const label = data[0].label.data;
+      data.forEach((d, j) => vzConfAdd(confs[j], d.pred.data, label));
       for (let i = 0; i < label.length; i++) {
         const t = label[i]; if (t < 0) continue;
         total++;
@@ -1181,6 +1240,7 @@ async function vzAllSamples(g, p, button, prog) {
         ? { samples: done, total, map: { "both correct": acc.both, "only A correct": acc.onlyA, "only B correct": acc.onlyB, "both wrong": acc.none,
             "A correct (acc)": acc.both + acc.onlyA, "B correct (acc)": acc.both + acc.onlyB, "A ≠ B correctness": acc.onlyA + acc.onlyB } }
         : { samples: done, total, counts: acc };
+      p._allStats.runs = confs.map(vzConfStats);
     }
   } catch (e) {
     prog.textContent = `Error: ${e.message || e}`;

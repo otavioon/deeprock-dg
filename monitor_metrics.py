@@ -452,6 +452,7 @@ def prediction_info(run_dir: Path, pred: str) -> dict:
         "metrics": metrics,
         "has_image": "image" in arrays,
         "checkpoint": info.get("checkpoint"),
+        "ckpt": info.get("ckpt"),
         "arrays": arrays,
         "shapes": sorted({s.get("shape") for s in samples if s.get("shape")}),
     }
