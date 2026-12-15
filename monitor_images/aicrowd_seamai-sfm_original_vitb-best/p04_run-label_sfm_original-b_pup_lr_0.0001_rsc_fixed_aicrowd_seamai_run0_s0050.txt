@@ -1,13 +1,13 @@
 DeepRock visualizer figure
 file: p04_run-label_sfm_original-b_pup_lr_0.0001_rsc_fixed_aicrowd_seamai_run0_s0050.pdf
-saved: 2026-12-15T20:00:15.540Z
+saved: 2026-12-15T20:02:51.332Z
 group: Group 2 (panel 4 of 5)
 panel kind: run (view: label)
 panel title: sfm_original-b · pup · lr 0.0001 · rsc_fixed · aicrowd_seamai · #0
 dataset (test set): facies/aicrowd_seamai
 sample: 50 (of 200; file <run>/evaluate/<predictions>/predictions/50.npz)
 image: 1006 x 590 pixels (rows x cols)
-legend: off
+legend: top-center
 
 Runs:
   sfm_original-b · pup · lr 0.0001 · rsc_fixed · aicrowd_seamai · #0
@@ -55,7 +55,7 @@ Panel options (JSON):
  "ignoreColor": "#202020",
  "opacity": 1,
  "transpose": false,
- "legend": false,
+ "legend": true,
  "multiMode": "count",
  "colors": {
   "both": "#4daf4a",

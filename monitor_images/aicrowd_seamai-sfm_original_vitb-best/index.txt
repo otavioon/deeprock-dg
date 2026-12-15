@@ -1,4 +1,4 @@
-Visualizer group "Group 2", saved 2026-12-15T20:00:15.766Z
+Visualizer group "Group 2", saved 2026-12-15T20:02:51.613Z
 Figures: <name>.pdf, metadata: <name>.txt; names: p<panel no>_<kind>[-<view>][+seis]_<runs | title>_s<sample>
 group.json: the group (Visualizer > Import)
 

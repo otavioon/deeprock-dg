@@ -1,6 +1,6 @@
 DeepRock visualizer figure
 file: p02_gt_facies_aicrowd_seamai_s0050.pdf
-saved: 2026-12-15T20:00:15.229Z
+saved: 2026-12-15T20:02:51.000Z
 group: Group 2 (panel 2 of 5)
 panel kind: gt
 panel title: Ground truth · facies/aicrowd_seamai

@@ -2,7 +2,7 @@
  "type": "deeprock-visualizer",
  "version": 1,
  "scope": "groups",
- "exported": "2026-12-15T20:00:15.762Z",
+ "exported": "2026-12-15T20:02:51.607Z",
  "groups": [
   {
    "id": 22,
@@ -118,7 +118,7 @@
      "ignoreColor": "#202020",
      "opacity": 1,
      "transpose": false,
-     "legend": false,
+     "legend": true,
      "multiMode": "count",
      "colors": {
       "both": "#4daf4a",
@@ -160,7 +160,7 @@
      "ignoreColor": "#202020",
      "opacity": 1,
      "transpose": false,
-     "legend": false,
+     "legend": true,
      "multiMode": "count",
      "colors": {
       "both": "#4daf4a",

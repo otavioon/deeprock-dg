@@ -1,6 +1,6 @@
 DeepRock visualizer figure
 file: p05_compare_A-sfm_original-b_pup_lr_0.0001_erm_fixed_aicrowd_seamai_run1_vs_B-sfm_original-b_pup_lr_0.0001_rsc_fixed_aicrowd_seamai_run0_s0050.pdf
-saved: 2026-12-15T20:00:15.641Z
+saved: 2026-12-15T20:02:51.489Z
 group: Group 2 (panel 5 of 5)
 panel kind: compare
 panel title: A: sfm_original-b · pup · lr 0.0001 · erm_fixed · aicrowd_seamai · #1  vs  B: sfm_original-b · pup · lr 0.0001 · rsc_fixed · aicrowd_seamai · #0
