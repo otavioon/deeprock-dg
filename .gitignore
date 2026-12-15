@@ -227,3 +227,6 @@ seismic-datasets/
 logs_test_registry/
 *.npz
 */predictions/
+
+# Figures saved by the monitor's Visualizer
+monitor_images/
