@@ -1,0 +1,9 @@
+Visualizer group "Group 2", saved 2026-12-15T20:00:15.766Z
+Figures: <name>.pdf, metadata: <name>.txt; names: p<panel no>_<kind>[-<view>][+seis]_<runs | title>_s<sample>
+group.json: the group (Visualizer > Import)
+
+  p01_seismic_facies_aicrowd_seamai_s0050.pdf
+  p02_gt_facies_aicrowd_seamai_s0050.pdf
+  p03_run-label_sfm_original-b_pup_lr_0.0001_erm_fixed_aicrowd_seamai_run1_s0050.pdf
+  p04_run-label_sfm_original-b_pup_lr_0.0001_rsc_fixed_aicrowd_seamai_run0_s0050.pdf
+  p05_compare_A-sfm_original-b_pup_lr_0.0001_erm_fixed_aicrowd_seamai_run1_vs_B-sfm_original-b_pup_lr_0.0001_rsc_fixed_aicrowd_seamai_run0_s0050.pdf

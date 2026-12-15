@@ -1,0 +1,245 @@
+{
+ "type": "deeprock-visualizer",
+ "version": 1,
+ "scope": "groups",
+ "exported": "2026-12-15T20:00:15.762Z",
+ "groups": [
+  {
+   "id": 22,
+   "name": "Group 2",
+   "panels": [
+    {
+     "id": 42,
+     "kind": "seismic",
+     "items": [
+      {
+       "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0",
+       "pred": "best_val_loss"
+      }
+     ],
+     "view": "seismic",
+     "title": "",
+     "probClass": 0,
+     "follow": true,
+     "sample": 0,
+     "discrete": "tab10",
+     "discreteReverse": false,
+     "continuous": "viridis",
+     "continuousReverse": false,
+     "vmin": null,
+     "vmax": null,
+     "smooth": false,
+     "edges": false,
+     "edgeColor": "#ef2929",
+     "ignoreColor": "#202020",
+     "opacity": 1,
+     "transpose": false,
+     "legend": false,
+     "legendPos": "top-center",
+     "multiMode": "count",
+     "colors": {
+      "both": "#4daf4a",
+      "onlyA": "#377eb8",
+      "onlyB": "#ff7f00",
+      "none": "#e41a1c"
+     },
+     "seisCmap": "gray",
+     "seisReverse": false,
+     "seisClip": 99,
+     "seisSym": "auto",
+     "underlay": false,
+     "overlayAlpha": 0.5
+    },
+    {
+     "id": 23,
+     "kind": "gt",
+     "items": [
+      {
+       "run": "logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2",
+       "pred": "best_val_loss"
+      }
+     ],
+     "view": "gt",
+     "title": "",
+     "probClass": 0,
+     "follow": true,
+     "sample": 0,
+     "discrete": "tab10",
+     "discreteReverse": false,
+     "continuous": "viridis",
+     "continuousReverse": false,
+     "vmin": null,
+     "vmax": null,
+     "smooth": false,
+     "edges": false,
+     "edgeColor": "#ffffff",
+     "ignoreColor": "#202020",
+     "opacity": 1,
+     "transpose": false,
+     "legend": true,
+     "multiMode": "count",
+     "colors": {
+      "both": "#4daf4a",
+      "onlyA": "#377eb8",
+      "onlyB": "#ff7f00",
+      "none": "#e41a1c"
+     },
+     "seisCmap": "gray",
+     "seisReverse": false,
+     "seisClip": 99,
+     "seisSym": "auto",
+     "underlay": false,
+     "overlayAlpha": 0.5,
+     "legendPos": "top-center"
+    },
+    {
+     "id": 28,
+     "kind": "run",
+     "items": [
+      {
+       "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/1",
+       "pred": "best_val_loss"
+      }
+     ],
+     "view": "label",
+     "title": "",
+     "probClass": 0,
+     "follow": true,
+     "sample": 0,
+     "discrete": "tab10",
+     "discreteReverse": false,
+     "continuous": "viridis",
+     "continuousReverse": false,
+     "vmin": null,
+     "vmax": null,
+     "smooth": false,
+     "edges": false,
+     "edgeColor": "#ffffff",
+     "ignoreColor": "#202020",
+     "opacity": 1,
+     "transpose": false,
+     "legend": false,
+     "multiMode": "count",
+     "colors": {
+      "both": "#4daf4a",
+      "onlyA": "#377eb8",
+      "onlyB": "#ff7f00",
+      "none": "#e41a1c"
+     },
+     "seisCmap": "gray",
+     "seisReverse": false,
+     "seisClip": 99,
+     "seisSym": "auto",
+     "underlay": false,
+     "overlayAlpha": 0.5,
+     "legendPos": "top-center"
+    },
+    {
+     "id": 29,
+     "kind": "run",
+     "items": [
+      {
+       "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0",
+       "pred": "best_val_loss"
+      }
+     ],
+     "view": "label",
+     "title": "",
+     "probClass": 0,
+     "follow": true,
+     "sample": 0,
+     "discrete": "tab10",
+     "discreteReverse": false,
+     "continuous": "viridis",
+     "continuousReverse": false,
+     "vmin": null,
+     "vmax": null,
+     "smooth": false,
+     "edges": false,
+     "edgeColor": "#ffffff",
+     "ignoreColor": "#202020",
+     "opacity": 1,
+     "transpose": false,
+     "legend": false,
+     "multiMode": "count",
+     "colors": {
+      "both": "#4daf4a",
+      "onlyA": "#377eb8",
+      "onlyB": "#ff7f00",
+      "none": "#e41a1c"
+     },
+     "seisCmap": "gray",
+     "seisReverse": false,
+     "seisClip": 99,
+     "seisSym": "auto",
+     "underlay": false,
+     "overlayAlpha": 0.5,
+     "legendPos": "top-center"
+    },
+    {
+     "id": 30,
+     "kind": "compare",
+     "items": [
+      {
+       "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/1",
+       "pred": "best_val_loss"
+      },
+      {
+       "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0",
+       "pred": "best_val_loss"
+      }
+     ],
+     "view": "compare",
+     "title": "",
+     "probClass": 0,
+     "follow": true,
+     "sample": 0,
+     "discrete": "tab10",
+     "discreteReverse": false,
+     "continuous": "viridis",
+     "continuousReverse": false,
+     "vmin": null,
+     "vmax": null,
+     "smooth": false,
+     "edges": false,
+     "edgeColor": "#ffffff",
+     "ignoreColor": "#202020",
+     "opacity": 1,
+     "transpose": false,
+     "legend": true,
+     "multiMode": "count",
+     "colors": {
+      "both": "#eeeeec",
+      "onlyA": "#ef2929",
+      "onlyB": "#73d216",
+      "none": "#000000"
+     },
+     "seisCmap": "gray",
+     "seisReverse": false,
+     "seisClip": 99,
+     "seisSym": "auto",
+     "underlay": false,
+     "overlayAlpha": 0.5,
+     "legendPos": "top-center"
+    }
+   ],
+   "sample": 50,
+   "size": 280,
+   "syncZoom": true,
+   "zoom": {
+    "s": 1,
+    "x": 0,
+    "y": 0
+   },
+   "collapsed": false,
+   "save": {
+    "folder": "aicrowd_seamai-sfm_original_vitb-best",
+    "samples": "",
+    "widthIn": 4,
+    "fontSize": 9,
+    "title": false,
+    "legendPos": "panel"
+   }
+  }
+ ]
+}

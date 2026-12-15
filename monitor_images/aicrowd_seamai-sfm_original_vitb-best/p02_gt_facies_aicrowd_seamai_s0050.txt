@@ -1,0 +1,72 @@
+DeepRock visualizer figure
+file: p02_gt_facies_aicrowd_seamai_s0050.pdf
+saved: 2026-12-15T20:00:15.229Z
+group: Group 2 (panel 2 of 5)
+panel kind: gt
+panel title: Ground truth · facies/aicrowd_seamai
+dataset (test set): facies/aicrowd_seamai
+sample: 50 (of 200; file <run>/evaluate/<predictions>/predictions/50.npz)
+image: 1006 x 590 pixels (rows x cols)
+legend: top-center
+
+Runs:
+  deeplabv3-resnet101 · aspp · lr 0.0001 · erm_fixed · aicrowd_seamai · #2
+    run: logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2
+    predictions: best_val_loss
+    checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2/checkpoints/best-val-epoch=05-step=840-val_loss=0.0836.ckpt (best_val)
+    test metrics (whole test set, 200 samples): test_f1-macro=0.8382, test_f1-micro=0.9279, test_f1-weighted=0.9290, test_miou-macro=0.7404, test_miou-micro=0.8655, test_miou-weighted=0.8728, test_loss=0.2769
+
+Legend colors:
+  0: rgb(31,119,180)
+  1: rgb(255,127,14)
+  2: rgb(44,160,44)
+  3: rgb(214,39,40)
+  4: rgb(148,103,189)
+  5: rgb(140,86,75)
+
+Run folders:
+  logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2
+
+Panel options (JSON):
+{
+ "id": 23,
+ "kind": "gt",
+ "items": [
+  {
+   "run": "logs/deeplabv3-resnet101__aspp__pretrain__fullft__lr=0.0001__algo=erm_fixed/facies/aicrowd_seamai/2",
+   "pred": "best_val_loss"
+  }
+ ],
+ "view": "gt",
+ "title": "",
+ "probClass": 0,
+ "follow": true,
+ "sample": 0,
+ "discrete": "tab10",
+ "discreteReverse": false,
+ "continuous": "viridis",
+ "continuousReverse": false,
+ "vmin": null,
+ "vmax": null,
+ "smooth": false,
+ "edges": false,
+ "edgeColor": "#ffffff",
+ "ignoreColor": "#202020",
+ "opacity": 1,
+ "transpose": false,
+ "legend": true,
+ "multiMode": "count",
+ "colors": {
+  "both": "#4daf4a",
+  "onlyA": "#377eb8",
+  "onlyB": "#ff7f00",
+  "none": "#e41a1c"
+ },
+ "seisCmap": "gray",
+ "seisReverse": false,
+ "seisClip": 99,
+ "seisSym": "auto",
+ "underlay": false,
+ "overlayAlpha": 0.5,
+ "legendPos": "top-center"
+}

@@ -1,0 +1,66 @@
+DeepRock visualizer figure
+file: p01_seismic_facies_aicrowd_seamai_s0050.pdf
+saved: 2026-12-15T20:00:13.972Z
+group: Group 2 (panel 1 of 5)
+panel kind: seismic
+panel title: Seismic · facies/aicrowd_seamai
+dataset (test set): facies/aicrowd_seamai
+sample: 50 (of 200; file <run>/evaluate/<predictions>/predictions/50.npz)
+image: 1006 x 590 pixels (rows x cols)
+legend: off
+
+Runs:
+  sfm_original-b · pup · lr 0.0001 · rsc_fixed · aicrowd_seamai · #0
+    run: logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0
+    predictions: best_val_loss
+    checkpoint: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0/checkpoints/best-val-epoch=07-step=1120-val_loss=0.0829.ckpt (best_val)
+    test metrics (whole test set, 200 samples): test_f1-macro=0.8549, test_f1-micro=0.9313, test_f1-weighted=0.9319, test_miou-macro=0.7607, test_miou-micro=0.8714, test_miou-weighted=0.8762, test_loss=0.2783
+
+Color range: -1253 .. 1253
+
+Run folders:
+  logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0
+
+Panel options (JSON):
+{
+ "id": 42,
+ "kind": "seismic",
+ "items": [
+  {
+   "run": "logs/sfm_original-b__pup__pretrain__fullft__lr=0.0001__algo=rsc_fixed/facies/aicrowd_seamai/0",
+   "pred": "best_val_loss"
+  }
+ ],
+ "view": "seismic",
+ "title": "",
+ "probClass": 0,
+ "follow": true,
+ "sample": 0,
+ "discrete": "tab10",
+ "discreteReverse": false,
+ "continuous": "viridis",
+ "continuousReverse": false,
+ "vmin": null,
+ "vmax": null,
+ "smooth": false,
+ "edges": false,
+ "edgeColor": "#ef2929",
+ "ignoreColor": "#202020",
+ "opacity": 1,
+ "transpose": false,
+ "legend": false,
+ "legendPos": "top-center",
+ "multiMode": "count",
+ "colors": {
+  "both": "#4daf4a",
+  "onlyA": "#377eb8",
+  "onlyB": "#ff7f00",
+  "none": "#e41a1c"
+ },
+ "seisCmap": "gray",
+ "seisReverse": false,
+ "seisClip": 99,
+ "seisSym": "auto",
+ "underlay": false,
+ "overlayAlpha": 0.5
+}
