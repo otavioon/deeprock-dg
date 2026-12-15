@@ -87,6 +87,8 @@ training:
   batch_size_finder_kwargs: {}
   reduce_lr_on_plateau: false
   reduce_lr_on_plateau_kwargs: {}
+  resume: true
+  resumed_from: null
 extra:
   script: eval_conv.py
   script_args:
@@ -98,13 +100,12 @@ extra:
     tasks:
     - facies:aicrowd_seamai
     - facies:f3
-    - facies:aicrowd_seamai_augmented
-    - facies:f3_augmented
     lr: 0.001
     algorithm_config: rsc_fixed
     stages: train+evaluate
     skip_completed: true
-    skip_running: true
+    skip_running: false
+    resume: true
     batch_size_finder: null
     lr_plateau: null
     progress_bar_refresh_rate: null
@@ -154,7 +155,6 @@ environment:
     CUBLASMP_VERSION: 0.4.0.789
     CUBLAS_VERSION: 12.9.1.4
     CUDA_ARCH_LIST: 7.5 8.0 8.6 9.0 10.0 12.0
-    CUDA_DEVICE_ORDER: PCI_BUS_ID
     CUDA_DRIVER_VERSION: 575.57.08
     CUDA_HOME: /usr/local/cuda
     CUDA_MODULE_LOADING: LAZY
@@ -188,7 +188,7 @@ environment:
     GNOME_TERMINAL_SERVICE: :1.168
     GPU_DEVICE_ORDINAL: '0'
     HOME: /u/gkf3
-    HOSTNAME: gr13b04n01
+    HOSTNAME: gr13b02n01
     HPCX_VERSION: '2.23'
     JUPYTER_PORT: '8888'
     KMP_DUPLICATE_LIB_OK: 'True'
@@ -261,20 +261,20 @@ environment:
     SINGULARITY_CONTAINER: /tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
     SINGULARITY_ENVIRONMENT: /.singularity.d/env/91-environment.sh
     SINGULARITY_NAME: spfm+mlflow_2.sif
-    SLURMD_NODENAME: gr13b04n01
+    SLURMD_NODENAME: gr13b02n01
     SLURM_CLUSTER_NAME: tatu
     SLURM_CONF: /var/spool/slurm/slurmd/conf-cache/slurm.conf
     SLURM_CPUS_ON_NODE: '24'
     SLURM_CPUS_PER_TASK: '24'
     SLURM_GPUS_PER_NODE: '1'
     SLURM_GTIDS: '0'
-    SLURM_JOBID: '164895'
+    SLURM_JOBID: '166201'
     SLURM_JOB_CPUS_PER_NODE: '24'
     SLURM_JOB_GID: '5221576'
-    SLURM_JOB_GPUS: '7'
-    SLURM_JOB_ID: '164895'
+    SLURM_JOB_GPUS: '5'
+    SLURM_JOB_ID: '166201'
     SLURM_JOB_NAME: DeepRock_conv
-    SLURM_JOB_NODELIST: gr13b04n01
+    SLURM_JOB_NODELIST: gr13b02n01
     SLURM_JOB_NUM_NODES: '1'
     SLURM_JOB_PARTITION: gpu_batch
     SLURM_JOB_QOS: normal
@@ -283,7 +283,7 @@ environment:
     SLURM_LOCALID: '0'
     SLURM_NNODES: '1'
     SLURM_NODEID: '0'
-    SLURM_NODELIST: gr13b04n01
+    SLURM_NODELIST: gr13b02n01
     SLURM_NODE_ALIASES: (null)
     SLURM_NPROCS: '1'
     SLURM_NTASKS: '1'
@@ -293,8 +293,8 @@ environment:
     SLURM_SUBMIT_DIR: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
     SLURM_SUBMIT_HOST: gr13svdi01
     SLURM_TASKS_PER_NODE: '1'
-    SLURM_TASK_PID: '3862540'
-    SLURM_TOPOLOGY_ADDR: gr13b04n01
+    SLURM_TASK_PID: '2579156'
+    SLURM_TOPOLOGY_ADDR: gr13b02n01
     SLURM_TOPOLOGY_ADDR_PATTERN: node
     SLURM_WORKING_CLUSTER: tatu:gr13sc01:6817:9216:109
     SPFM_CACHE_DIR: /tatu/unicamp_spfm/.spfm_cache
@@ -334,14 +334,13 @@ environment:
     _CUDA_COMPAT_STATUS: System has unsupported display driver / cuda driver combination
       (CUDA_ERROR_SYSTEM_DRIVER_MISMATCH) cuInit()=803
 run_info:
-  created_at: '2026-12-10 07:23:50'
-  command: eval_conv.py --eval regular --model upernet-convnext-large --skip-running
-    --seed 1 --prediction-head aspp --lr 1e-3 --algorithm_config rsc_fixed --tasks
-    facies:aicrowd_seamai facies:f3 facies:aicrowd_seamai_augmented facies:f3_augmented
+  created_at: '2026-12-14 09:56:03'
+  command: eval_conv.py --eval regular --model upernet-convnext-large --seed 1 --prediction-head
+    aspp --lr 1e-3 --algorithm_config rsc_fixed --tasks facies:aicrowd_seamai facies:f3
     --stages train+evaluate
-  hostname: gr13b04n01
+  hostname: gr13b02n01
   git:
-    commit: 850c12d8580e21f6abc4b6e969bff8ecbdf88bd9
+    commit: 7ba013185efa0cda77b67660c2ed38d79620dc9f
     dirty: true
 loop:
   max_epochs: 100
@@ -360,3 +359,14 @@ loop:
   precision: 32-true
   devices: 1
   world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 4300
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false

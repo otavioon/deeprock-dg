@@ -104,7 +104,7 @@ extra:
     algorithm_config: rsc_drop60_fixed
     stages: train+evaluate
     skip_completed: true
-    skip_running: true
+    skip_running: false
     resume: true
     batch_size_finder: null
     lr_plateau: null
@@ -188,7 +188,7 @@ environment:
     GNOME_TERMINAL_SERVICE: :1.168
     GPU_DEVICE_ORDINAL: '0'
     HOME: /u/gkf3
-    HOSTNAME: gr13b02n01
+    HOSTNAME: gr13b03n05
     HPCX_VERSION: '2.23'
     JUPYTER_PORT: '8888'
     KMP_DUPLICATE_LIB_OK: 'True'
@@ -261,20 +261,20 @@ environment:
     SINGULARITY_CONTAINER: /tatu/unicamp_spfm/singularity/spfm+mlflow_2.sif
     SINGULARITY_ENVIRONMENT: /.singularity.d/env/91-environment.sh
     SINGULARITY_NAME: spfm+mlflow_2.sif
-    SLURMD_NODENAME: gr13b02n01
+    SLURMD_NODENAME: gr13b03n05
     SLURM_CLUSTER_NAME: tatu
     SLURM_CONF: /var/spool/slurm/slurmd/conf-cache/slurm.conf
     SLURM_CPUS_ON_NODE: '24'
     SLURM_CPUS_PER_TASK: '24'
     SLURM_GPUS_PER_NODE: '1'
     SLURM_GTIDS: '0'
-    SLURM_JOBID: '165184'
+    SLURM_JOBID: '166268'
     SLURM_JOB_CPUS_PER_NODE: '24'
     SLURM_JOB_GID: '5221576'
     SLURM_JOB_GPUS: '5'
-    SLURM_JOB_ID: '165184'
+    SLURM_JOB_ID: '166268'
     SLURM_JOB_NAME: DeepRock_conv
-    SLURM_JOB_NODELIST: gr13b02n01
+    SLURM_JOB_NODELIST: gr13b03n05
     SLURM_JOB_NUM_NODES: '1'
     SLURM_JOB_PARTITION: gpu_batch
     SLURM_JOB_QOS: normal
@@ -283,7 +283,7 @@ environment:
     SLURM_LOCALID: '0'
     SLURM_NNODES: '1'
     SLURM_NODEID: '0'
-    SLURM_NODELIST: gr13b02n01
+    SLURM_NODELIST: gr13b03n05
     SLURM_NODE_ALIASES: (null)
     SLURM_NPROCS: '1'
     SLURM_NTASKS: '1'
@@ -293,8 +293,8 @@ environment:
     SLURM_SUBMIT_DIR: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg
     SLURM_SUBMIT_HOST: gr13svdi01
     SLURM_TASKS_PER_NODE: '1'
-    SLURM_TASK_PID: '816131'
-    SLURM_TOPOLOGY_ADDR: gr13b02n01
+    SLURM_TASK_PID: '315296'
+    SLURM_TOPOLOGY_ADDR: gr13b03n05
     SLURM_TOPOLOGY_ADDR_PATTERN: node
     SLURM_WORKING_CLUSTER: tatu:gr13sc01:6817:9216:109
     SPFM_CACHE_DIR: /tatu/unicamp_spfm/.spfm_cache
@@ -334,13 +334,13 @@ environment:
     _CUDA_COMPAT_STATUS: System has unsupported display driver / cuda driver combination
       (CUDA_ERROR_SYSTEM_DRIVER_MISMATCH) cuInit()=803
 run_info:
-  created_at: '2026-12-10 17:12:28'
-  command: eval_conv.py --eval regular --model deeplabv3-resnet101 --skip-running
-    --seed 2 --prediction-head aspp --lr 1e-3 --algorithm_config rsc_drop60_fixed
-    --tasks facies:aicrowd_seamai facies:f3 --stages train+evaluate
-  hostname: gr13b02n01
+  created_at: '2026-12-14 09:59:35'
+  command: eval_conv.py --eval regular --model deeplabv3-resnet101 --seed 2 --prediction-head
+    aspp --lr 1e-3 --algorithm_config rsc_drop60_fixed --tasks facies:aicrowd_seamai
+    facies:f3 --stages train+evaluate
+  hostname: gr13b03n05
   git:
-    commit: e5db97157d303bc4d535e6a2f63d4189883b4845
+    commit: 7ba013185efa0cda77b67660c2ed38d79620dc9f
     dirty: true
 loop:
   max_epochs: 100
@@ -359,3 +359,14 @@ loop:
   precision: 32-true
   devices: 1
   world_size: 1
+batch_size_finder:
+  enabled: false
+batch_size_used:
+  train: 8
+  eval: 1
+training_progress:
+  epochs_completed: 100
+  global_step: 14000
+  stopped_early: false
+reduce_lr_on_plateau:
+  enabled: false

@@ -30,7 +30,7 @@ debug_mode: false
 drop_last_train: true
 progress_bar_refresh_rate: 20
 skip_completed: true
-skip_running: true
+skip_running: false
 dry_run: false
 fast_mode: false
 bsds_path: /tatu/unicamp_spfm/otavio.napoli/deeprock-dg/.cache/an_pybsds500/CNNforFaultInterpretation/py-bsds500
@@ -50,7 +50,7 @@ run_metadata:
     algorithm_config: rsc_fixed
     stages: train+evaluate
     skip_completed: true
-    skip_running: true
+    skip_running: false
     resume: true
     batch_size_finder: null
     lr_plateau: null
