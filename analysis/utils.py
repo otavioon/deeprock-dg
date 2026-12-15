@@ -1029,6 +1029,110 @@ def apply_selection(df: pd.DataFrame, selected: pd.DataFrame, on: Optional[Seque
     return out
 
 
+def select_hyperparams_across(agg: pd.DataFrame, metric, by: Sequence[str] = ("model", "algo_name", "task", "dataset_name"),
+                              across: str = "dataset_name", key: Sequence[str] = ("task", "dataset_name"),
+                              mode: str = "max", stat: str = "mean", verbose: bool = True) -> pd.DataFrame:
+    """One configuration shared by every value of `across` (e.g. the same
+    hyperparameters on F3 and SEAM-AI): for each group of `by` without
+    `across`, the configuration (same config columns as select_hyperparams)
+    with the best average over `across` of each value's own selection metric
+    (`metric`: as in select_hyperparams). Only configurations evaluated on every
+    `across` value of their group are candidates.
+
+    Returns the rows of `agg` of the chosen configurations, one per `by` group
+    (same shape as select_hyperparams), with selection_metric /
+    selection_value (the value's own validation metric), joint_value (the
+    average used to choose) and n_candidates (complete configurations)."""
+    by, key = list(by), list(key)
+    joint_by = [c for c in by if c != across]
+    config_cols = select_hyperparams(agg.head(0), metric, by=by, key=key, verbose=False).attrs["config_columns"]
+    df = agg.copy()
+    sel, sel_name, modes = [], [], set()
+    for _, r in df.iterrows():
+        spec = _per_key(metric, "/".join(str(r[c]) for c in key), "selection metric")
+        m, md = spec if isinstance(spec, (tuple, list)) else (spec, mode)
+        col = _metric_column(df, m, stat)
+        sel.append(pd.to_numeric(r[col], errors="coerce"))
+        sel_name.append(f"{md} {col}")
+        modes.add(md)
+    if len(modes) > 1:
+        raise ValueError(f"Selection metrics mix 'max' and 'min' ({modes}): cannot average them")
+    md = modes.pop() if modes else mode
+    df["selection_metric"], df["selection_value"] = sel_name, sel
+    df = df[df["selection_value"].notna()]
+    cand_cols = joint_by + config_cols
+    # every `across` value of the task (the key columns but `across`) is needed
+    need_by = [c for c in key if c != across] or None
+    n_across = (df.groupby(need_by, dropna=False)[across].transform("nunique") if need_by
+                else pd.Series(df[across].nunique(), index=df.index))
+    stats = (df.assign(_n_across=n_across)
+               .groupby(cand_cols, dropna=False)
+               .agg(joint_value=("selection_value", "mean"), _n=(across, "nunique"), _need=("_n_across", "first"))
+               .reset_index())
+    complete = stats[stats["_n"] == stats["_need"]]
+    picked, skipped = [], []
+    for group_key, g in stats.groupby(joint_by, dropna=False, sort=True):
+        c = complete.loc[complete.index.intersection(g.index)]
+        if c.empty:
+            skipped.append(dict(zip(joint_by, group_key if isinstance(group_key, tuple) else (group_key,))))
+            continue
+        row = c.loc[c["joint_value"].idxmax() if md == "max" else c["joint_value"].idxmin()].copy()
+        row["n_candidates"] = len(c)
+        picked.append(row)
+    chosen = pd.DataFrame(picked).drop(columns=["_n", "_need"])
+    out = df.merge(chosen, on=cand_cols, how="inner").sort_values(by, kind="stable").reset_index(drop=True)
+    out["n_candidates"] = out["n_candidates"].astype(int)
+    out.attrs.update({**agg.attrs, "selection_by": by, "config_columns": config_cols, "across": across})
+    if verbose:
+        print(f"Best configuration per {' / '.join(joint_by)}, shared across {across} "
+              f"(mean of the selection metric, {len(chosen)} groups):")
+        for _, g in out.groupby(joint_by, dropna=False, sort=True):
+            r = g.iloc[0]
+            group = " / ".join(str(r[c]) for c in joint_by)
+            config = " ".join(f"{c}={r[c]}" for c in config_cols)
+            each = ", ".join(f"{a}: {v:.4g}" for a, v in zip(g[across], g["selection_value"]))
+            print(f"  {group}: {config}  ->  mean = {r['joint_value']:.4g} ({each}; best of {r['n_candidates']})")
+        for s in skipped:
+            print(f"  skipped (no configuration on every {across}): {' / '.join(str(v) for v in s.values())}")
+    return out
+
+
+def pareto_front(df: pd.DataFrame, x: str, y: str, maximize: bool = True) -> pd.Series:
+    """Boolean mask of the rows of `df` not dominated on (x, y): no other row is
+    at least as good on both and strictly better on one (both maximized, or
+    both minimized with maximize=False). Rows with a missing value are False."""
+    v = df[[x, y]].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+    v = v if maximize else -v
+    ok = ~np.isnan(v).any(axis=1)
+    mask = np.zeros(len(df), dtype=bool)
+    for i in np.flatnonzero(ok):
+        others = v[ok]
+        dominated = ((others >= v[i]).all(axis=1) & (others > v[i]).any(axis=1)).any()
+        mask[i] = not dominated
+    return pd.Series(mask, index=df.index)
+
+
+def table_latex(df: pd.DataFrame, caption: Optional[str] = None, label: Optional[str] = None,
+                align: Optional[str] = None, index: bool = False, escape_caption: bool = True) -> str:
+    """Plain booktabs LaTeX table of a DataFrame of strings / numbers
+    (cells escaped with latex_escape, "±" -> $\\pm$)."""
+    d = df.reset_index() if index else df
+    if align is None:   # text columns left, numbers / "mean ± std" centered
+        numeric = lambda col: (pd.api.types.is_numeric_dtype(col) or col.astype(str).str.contains("±").any()
+                               or pd.to_numeric(col, errors="coerce").notna().all())
+        align = "".join("c" if numeric(d[c]) else "l" for c in d.columns)
+    lines = [r"\begin{table}[ht]", r"\centering"]
+    if caption:
+        lines.append(rf"\caption{{{latex_escape(caption) if escape_caption else caption}}}")
+    if label:
+        lines.append(rf"\label{{{label}}}")
+    lines += [rf"\begin{{tabular}}{{{align}}}", r"\toprule",
+              " & ".join(latex_escape(c) for c in d.columns) + r" \\", r"\midrule"]
+    lines += [" & ".join(latex_escape(v) for v in row) + r" \\" for row in d.itertuples(index=False)]
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    return "\n".join(lines) + "\n"
+
+
 def best_runs(runs: pd.DataFrame, selected: Optional[pd.DataFrame], metric,
               by: Sequence[str] = ("model", "algo_name", "task", "dataset_name", "dataset_config"),
               key: Sequence[str] = ("task", "dataset_name"), mode: str = "max",

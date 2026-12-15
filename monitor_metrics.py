@@ -25,6 +25,8 @@ folder name in the page stops watching it (nothing is deleted).
 The Visualizer tab (monitor_visualizer.js) shows the test-set predictions
 written by predict_best_runs.py (<run>/evaluate/<name>/predictions/<i>.npz):
 predicted labels, probabilities, ground truth, comparisons between runs.
+Its "Save figures" writes PDFs (+ metadata .txt) to monitor_images/<group>/
+(`--images-dir`); with matplotlib if installed, else a built-in PDF writer.
 
 The leaderboard's "Delete…" button removes run folders (rm -rf). The server
 only deletes folders it listed as runs, inside its log folders, and then the
@@ -33,11 +35,13 @@ parent folders left empty (up to the log folder). `--no-delete` disables it.
 
 import argparse
 import ast
+import base64
 import csv
 import gzip
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import threading
@@ -45,6 +49,7 @@ import struct
 import time
 import webbrowser
 import zipfile
+import zlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -273,7 +278,8 @@ class MetricsStore:
             self._cache[path] = (stat.st_mtime, stat.st_size, data)
         return {"id": run_id, "mtime": stat.st_mtime, **data}
 
-    def _parse_evaluation(self, path: Path) -> Optional[dict]:
+    @classmethod
+    def _parse_evaluation(cls, path: Path) -> Optional[dict]:
         """Final result of evaluate/<ckpt>/metrics.csv: the row(s) logged at
         the end of the test epoch (with `epoch` set; the other rows are per
         batch). `epoch_test_<metric>` is reported as `test_<metric>`, like
@@ -281,12 +287,12 @@ class MetricsStore:
         vals: Dict[str, float] = {}
         with open(path, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                if self._number(row.get("epoch")) is None:
+                if cls._number(row.get("epoch")) is None:
                     continue
                 for key, raw in row.items():
                     if key is None or key in INDEX_COLUMNS:
                         continue
-                    value = self._number(raw)
+                    value = cls._number(raw)
                     if value is not None:
                         vals[key[len("epoch_"):] if key.startswith("epoch_test_") else key] = value
         return {"vals": vals} if vals else None
@@ -380,6 +386,10 @@ def _read_npy(data: bytes) -> Tuple[dict, bytes]:
     return header, data[start + hlen:]
 
 
+# predictions folder name (predict_best_runs.py --out-name default) -> evaluate/<ckpt>
+PRED_CKPT = {"best_val_loss": "best_val", "best_train_loss": "best_train", "last": "last"}
+
+
 def _pred_dir(run_dir: Path, pred: str) -> Path:
     if not pred or "/" in pred or "\\" in pred or pred.startswith("."):
         raise ValueError(f"invalid predictions name: {pred!r}")
@@ -441,6 +451,16 @@ def prediction_info(run_dir: Path, pred: str) -> dict:
         val = v.get("recomputed", v.get("evaluate")) if isinstance(v, dict) else v
         if isinstance(val, (int, float)):
             metrics[name.replace("epoch_test_", "test_")] = val
+    ckpt = info.get("ckpt") or PRED_CKPT.get(pred)
+    if not metrics and ckpt:
+        # predictions written before the metrics were stored (or info.yaml only):
+        # the run's own evaluation of the same checkpoint, evaluate/<ckpt>/metrics.csv
+        csv_path = run_dir / "evaluate" / ckpt / "metrics.csv"
+        try:
+            ev = MetricsStore._parse_evaluation(csv_path) if csv_path.is_file() else None
+        except (OSError, csv.Error):
+            ev = None
+        metrics = {k: v for k, v in ((ev or {}).get("vals") or {}).items() if k.startswith("test_")}
     return {
         "pred": pred,
         "num_samples": len(samples),
@@ -452,7 +472,7 @@ def prediction_info(run_dir: Path, pred: str) -> dict:
         "metrics": metrics,
         "has_image": "image" in arrays,
         "checkpoint": info.get("checkpoint"),
-        "ckpt": info.get("ckpt"),
+        "ckpt": ckpt,
         "arrays": arrays,
         "shapes": sorted({s.get("shape") for s in samples if s.get("shape")}),
     }
@@ -483,6 +503,290 @@ def prediction_sample(run_dir: Path, pred: str, sample: int, names: List[str]) -
     head = json.dumps({"arrays": meta, "sample": int(sample)}).encode("utf-8")
     head += b" " * ((-(4 + len(head))) % 8)
     return struct.pack("<I", len(head)) + head + b"".join(chunks)
+
+
+# ---------------------------------------------------------------------- #
+# Saved figures (Visualizer "Save figures"): <images dir>/<folder>/<name>.pdf
+# (+ <name>.txt metadata). The page sends the panel already rendered (RGB at
+# the image's own resolution) and its legend; the PDF embeds the image pixel
+# for pixel. matplotlib when available (CMU Serif, else Computer Modern
+# cmr10 from matplotlib), otherwise a small built-in PDF writer (Times).
+# ---------------------------------------------------------------------- #
+FIGURE_FONTS = ["CMU Serif", "Latin Modern Roman", "cmr10", "DejaVu Serif"]
+LEGEND_POSITIONS = ["top-center", "top-left", "top-right", "bottom-center", "bottom-left", "bottom-right", "right"]
+
+
+def safe_name(text: str, what: str = "name", max_len: int = 180) -> str:
+    """File / folder name: letters, digits and . _ - + = , # only (no path)."""
+    name = re.sub(r"[^\w.+=,#-]+|\.{2,}", "_", str(text or "")).strip("._-")[:max_len].rstrip("._-")
+    if not name:
+        raise ValueError(f"empty {what}")
+    return name
+
+
+_CM_MATH = {" ": r"\ ", "_": r"\_", "#": r"\#", "%": r"\%", "$": r"\$", "&": r"\&", "{": r"\{", "}": r"\}",
+            "^": r"\wedge", "~": r"\sim", "\\": r"\backslash", "·": r"\cdot", "×": r"\times", "≠": r"\neq", "–": "-", "−": "-"}
+
+
+def _cm_math(text: str) -> str:
+    """Text for matplotlib's cmr10 (old TeX encoding: `_`, `{`, ... are other
+    glyphs there) as mathtext in Computer Modern roman."""
+    text = str(text)
+    return "$\\mathrm{" + "".join(_CM_MATH.get(ch, ch) for ch in text) + "}$" if text else text
+
+
+def _legend_layout(pos: str) -> Tuple[str, str]:
+    pos = pos if pos in LEGEND_POSITIONS else "top-center"
+    side, _, align = pos.partition("-")
+    return side, align or "center"
+
+
+class FigureWriter:
+    def __init__(self, root: Path, font_paths=()):
+        self.root = Path(root)
+        self.font_paths = [Path(f).expanduser() for f in font_paths]
+        self.lock = threading.Lock()
+        self._mpl = None   # None: not tried yet; False: unavailable
+
+    def folder(self, name: str) -> Path:
+        path = self.root / safe_name(name, "folder name", 120)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def _matplotlib(self):
+        if self._mpl is None:
+            try:
+                import logging
+                import numpy  # noqa: F401
+                from matplotlib import font_manager
+                logging.getLogger("fontTools").setLevel(logging.ERROR)   # font subsetting chatter
+                files = []
+                for p in self.font_paths + [Path(__file__).parent / "fonts"]:
+                    if p.is_dir():
+                        files += [f for f in sorted(p.rglob("*")) if f.suffix.lower() in (".ttf", ".otf")]
+                    elif p.is_file():
+                        files.append(p)
+                for f in files:
+                    try:
+                        font_manager.fontManager.addfont(str(f))
+                    except Exception as e:  # unreadable font file
+                        print(f"WARNING: font {f}: {e}", file=sys.stderr)
+                names = {f.name for f in font_manager.fontManager.ttflist}
+                self._mpl = {"fonts": [n for n in FIGURE_FONTS if n in names] or ["serif"]}
+                print(f"Figures: matplotlib, font {self._mpl['fonts'][0]}", flush=True)
+            except ImportError:
+                self._mpl = False
+                print("Figures: matplotlib not found, built-in PDF writer (Times)", flush=True)
+        return self._mpl
+
+    @staticmethod
+    def _decode(fig: dict) -> Tuple[int, int, bytes]:
+        w, h = int(fig["width"]), int(fig["height"])
+        rgb = base64.b64decode(fig["rgb"])
+        if w <= 0 or h <= 0 or len(rgb) != w * h * 3:
+            raise ValueError(f"image: {len(rgb)} bytes for {w}x{h} RGB")
+        return w, h, rgb
+
+    def save(self, folder: str, name: str, fig: Optional[dict], text: Optional[str]) -> List[str]:
+        out_dir, base = self.folder(folder), safe_name(name)
+        written = []
+        if fig:
+            w, h, rgb = self._decode(fig)
+            path = out_dir / f"{base}.pdf"
+            tmp = path.with_name(path.name + ".tmp")
+            mpl = self._matplotlib()
+            with self.lock:
+                if mpl:
+                    try:
+                        self._pdf_matplotlib(tmp, w, h, rgb, fig, mpl["fonts"])
+                    except Exception as e:   # e.g. a font that cannot be embedded
+                        print(f"WARNING: matplotlib figure failed ({e!r}); retrying with DejaVu Serif", file=sys.stderr)
+                        self._pdf_matplotlib(tmp, w, h, rgb, fig, ["DejaVu Serif"])
+                else:
+                    tmp.write_bytes(_simple_pdf(w, h, rgb, fig))
+            os.replace(tmp, path)
+            written.append(str(path))
+        if text is not None:
+            path = out_dir / f"{base}.txt"
+            path.write_text(str(text), encoding="utf-8")
+            written.append(str(path))
+        return written
+
+    def save_text(self, folder: str, file: str, text: str) -> str:
+        if not re.fullmatch(r"[\w.+=,#-]+\.(txt|json)", file or ""):
+            raise ValueError("file must be a plain .txt or .json name")
+        path = self.folder(folder) / file
+        path.write_text(str(text), encoding="utf-8")
+        return str(path)
+
+    @staticmethod
+    def _pdf_matplotlib(path: Path, w: int, h: int, rgb: bytes, fig: dict, fonts: List[str]) -> None:
+        import numpy as np
+        from matplotlib import rc_context
+        from matplotlib.backends.backend_pdf import FigureCanvasPdf
+        from matplotlib.cm import ScalarMappable
+        from matplotlib.colors import ListedColormap, Normalize
+        from matplotlib.figure import Figure
+        from matplotlib.patches import Patch
+
+        img = np.frombuffer(rgb, np.uint8).reshape(h, w, 3)
+        width_in = min(30.0, max(0.5, float(fig.get("widthIn") or 4)))
+        size = min(40.0, max(4.0, float(fig.get("fontSize") or 9)))
+        height_in = width_in * h / w
+        legend, title = fig.get("legend"), str(fig.get("title") or "")
+        side, align = _legend_layout(fig.get("legendPos") or "top-center")
+        tx = _cm_math if fonts[0] == "cmr10" else str
+        rc = {"font.family": fonts, "font.size": size, "pdf.fonttype": 42, "axes.unicode_minus": False,
+              "mathtext.fontset": "cm", "axes.formatter.use_mathtext": True, "axes.linewidth": 0.5}
+        with rc_context(rc):
+            f = Figure(figsize=(width_in, height_in))
+            FigureCanvasPdf(f)
+            ax = f.add_axes([0, 0, 1, 1])
+            ax.imshow(img, interpolation="none", aspect="auto")
+            ax.set_axis_off()
+            top_pts = 0.0   # room taken above the image by the legend (title goes above it)
+            if legend and legend.get("type") == "discrete":
+                cols = [tuple(c / 255 for c in col) for col in legend["colors"]]
+                handles = [Patch(facecolor=c, edgecolor="0.35", linewidth=0.4, label=tx(l))
+                           for c, l in zip(cols, legend["labels"])]
+                n = len(handles)
+                ncol = 1 if side == "right" else (n if n <= 10 else math.ceil(n / math.ceil(n / 10)))
+                x = {"left": 0.0, "center": 0.5, "right": 1.0}[align]
+                loc, anchor = {"top": (f"lower {align}", (x, 1.0)), "bottom": (f"upper {align}", (x, 0.0)),
+                               "right": ("center left", (1.0, 0.5))}[side]
+                ax.legend(handles=handles, loc=loc, bbox_to_anchor=anchor, ncol=ncol, frameon=False,
+                          handlelength=1.0, handleheight=1.0, handletextpad=0.4, columnspacing=1.0,
+                          borderaxespad=0.3, borderpad=0.1)
+                if side == "top":
+                    top_pts = math.ceil(n / ncol) * size * 1.5 + 4
+            elif legend and legend.get("type") == "continuous":
+                lut = np.asarray(legend["lut"], dtype=float).reshape(-1, 3) / 255
+                lo, hi = float(legend.get("lo", 0)), float(legend.get("hi", 1))
+                sm = ScalarMappable(Normalize(lo, hi if hi != lo else lo + 1), ListedColormap(lut))
+                bar, gap = 0.09 / height_in, 0.05 / height_in       # bar thickness / gap, in axes fractions
+                if side == "right":
+                    cax = ax.inset_axes([1 + 0.05 / width_in, 0.2, 0.09 / width_in, 0.6])
+                    orient = "vertical"
+                else:
+                    x0 = {"left": 0.0, "center": 0.25, "right": 0.5}[align]
+                    y0 = 1 + gap if side == "top" else -gap - bar
+                    cax = ax.inset_axes([x0, y0, 0.5, bar])
+                    orient = "horizontal"
+                cb = f.colorbar(sm, cax=cax, orientation=orient)
+                cb.set_ticks([lo, hi])
+                cb.outline.set_linewidth(0.4)
+                cax.tick_params(length=2, width=0.4, pad=1.5)
+                if legend.get("name"):
+                    cb.set_label(tx(legend["name"]), labelpad=2)
+                if side == "top":
+                    cax.xaxis.set_ticks_position("top")
+                    cax.xaxis.set_label_position("top")
+                    top_pts = 0.14 * 72 + size * (2.6 if legend.get("name") else 1.4) + 4
+            if title:
+                ax.set_title(tx(title), pad=top_pts + 3, fontsize=size)
+            f.savefig(path, format="pdf", bbox_inches="tight", pad_inches=0.02,
+                      metadata={"Title": title or path.stem.replace(".pdf", ""), "Creator": "DeepRock monitor"})
+
+
+def _simple_pdf(w: int, h: int, rgb: bytes, fig: dict) -> bytes:
+    """Minimal PDF without dependencies: the image (Flate, RGB) and the legend
+    in Times-Roman (swatches + labels, or a color bar with its range)."""
+    width = 72 * min(30.0, max(0.5, float(fig.get("widthIn") or 4)))
+    size = min(40.0, max(4.0, float(fig.get("fontSize") or 9)))
+    img_h = width * h / w
+    legend, title = fig.get("legend"), str(fig.get("title") or "")
+    side, align = _legend_layout(fig.get("legendPos") or "top-center")
+    tw = lambda s: 0.5 * size * len(s)   # approximate text width
+    esc = lambda s: s.encode("latin-1", "replace").decode("latin-1").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    ops, sw, gap = [], size * 0.9, 4.0
+    # legend items laid out relative to (0, 0) = bottom-left of the legend box
+    items, box_w, box_h = [], 0.0, 0.0
+    if legend and legend.get("type") == "discrete":
+        entries = [(tuple(c), str(l)) for c, l in zip(legend["colors"], legend["labels"])]
+        if side == "right":
+            rows = [[e] for e in entries]
+        else:
+            rows, cur, cw = [], [], 0.0
+            for e in entries:
+                ew = sw + 3 + tw(e[1]) + 8
+                if cur and cw + ew > width:
+                    rows.append(cur); cur, cw = [], 0.0
+                cur.append(e); cw += ew
+            if cur:
+                rows.append(cur)
+        line = size * 1.4
+        box_h = len(rows) * line
+        for r, row in enumerate(rows):
+            y = box_h - (r + 1) * line + (line - sw) / 2
+            row_w = sum(sw + 3 + tw(l) + 8 for _, l in row) - 8
+            box_w = max(box_w, row_w)
+            x = {"left": 0.0, "center": (width - row_w) / 2, "right": width - row_w}[align] if side != "right" else 0.0
+            for c, l in row:
+                items.append(("rect", x, y, sw, sw, c))
+                items.append(("text", x + sw + 3, y + 0.15 * size, l))
+                x += sw + 3 + tw(l) + 8
+    elif legend and legend.get("type") == "continuous":
+        lo, hi = float(legend.get("lo", 0)), float(legend.get("hi", 1))
+        fmt = lambda v: f"{v:.0f}" if abs(v) >= 100 else f"{v:.3g}"
+        name = str(legend.get("name") or "")
+        bar_w, bar_h = (width * 0.5, size * 0.8) if side != "right" else (size * 0.8, img_h * 0.6)
+        if side == "right":
+            box_w, box_h = bar_w + 4 + tw(fmt(hi)), bar_h
+            items += [("bar", 0, 0, bar_w, bar_h, True), ("text", bar_w + 3, 0, fmt(lo)), ("text", bar_w + 3, bar_h - size * 0.7, fmt(hi))]
+        else:
+            x0 = {"left": 0.0, "center": width * 0.25, "right": width * 0.5}[align]
+            label_row = size * 1.2
+            box_h = bar_h + label_row
+            items += [("bar", x0, 0, bar_w, bar_h, False),
+                      ("text", x0, bar_h + 0.3 * size, fmt(lo)), ("text", x0 + bar_w - tw(fmt(hi)), bar_h + 0.3 * size, fmt(hi))]
+            if name:
+                items.append(("text", x0 + (bar_w - tw(name)) / 2, bar_h + 0.3 * size, name))
+    title_h = size * 1.6 if title else 0.0
+    if side == "right":
+        page_w, page_h = width + (gap + box_w if items else 0), img_h + title_h
+        img_y, leg_x, leg_y = 0.0, width + gap, (img_h - box_h) / 2
+    else:
+        extra = box_h + gap if items else 0
+        page_w, page_h = width, img_h + extra + title_h
+        img_y = extra if side == "bottom" else 0.0
+        leg_x, leg_y = 0.0, (0.0 if side == "bottom" else img_h + gap)
+    ops.append(f"q {width:.3f} 0 0 {img_h:.3f} 0 {img_y:.3f} cm /Im1 Do Q")
+    for it in items:
+        if it[0] == "rect":
+            _, x, y, a, b, c = it
+            ops.append(f"q {c[0]/255:.4f} {c[1]/255:.4f} {c[2]/255:.4f} rg 0.35 G 0.4 w {leg_x + x:.3f} {leg_y + y:.3f} {a:.3f} {b:.3f} re B Q")
+        elif it[0] == "text":
+            _, x, y, s = it
+            ops.append(f"BT /F1 {size:.2f} Tf {leg_x + x:.3f} {leg_y + y:.3f} Td ({esc(s)}) Tj ET")
+        else:
+            _, x, y, a, b, vertical = it
+            m = f"0 {b:.3f} {-a:.3f} 0 {leg_x + x + a:.3f} {leg_y + y:.3f}" if vertical else f"{a:.3f} 0 0 {b:.3f} {leg_x + x:.3f} {leg_y + y:.3f}"
+            ops.append(f"q {m} cm /Im2 Do Q q 0.35 G 0.4 w {leg_x + x:.3f} {leg_y + y:.3f} {a:.3f} {b:.3f} re S Q")
+    if title:
+        ops.append(f"BT /F1 {size:.2f} Tf {(page_w - tw(title)) / 2:.3f} {page_h - size * 1.2:.3f} Td ({esc(title)}) Tj ET")
+    content = zlib.compress("\n".join(ops).encode("latin-1"))
+    lut = bytes(int(v) for v in legend["lut"]) if legend and legend.get("type") == "continuous" else b"\0\0\0"
+    lut_w = len(lut) // 3
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w:.3f} {page_h:.3f}] /Contents 4 0 R "
+         f"/Resources << /XObject << /Im1 5 0 R /Im2 6 0 R >> /Font << /F1 7 0 R >> >> >>").encode(),
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream",
+    ]
+    for (iw, ih, data) in ((w, h, rgb), (lut_w, 1, lut)):
+        z = zlib.compress(data)
+        objs.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                    b"/Interpolate false /Filter /FlateDecode /Length %d >>\nstream\n" % (iw, ih, len(z)) + z + b"\nendstream")
+    objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>")
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
 
 
 class ViewsStore:
@@ -559,7 +863,8 @@ class ViewsStore:
                 self._write(views)
 
 
-def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = True):
+def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = True,
+                 figures: Optional[FigureWriter] = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # quiet
             pass
@@ -591,12 +896,13 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
             self.wfile.write(body)
 
         MAX_BODY = 1 << 20  # 1 MiB
+        MAX_FIGURE = 256 << 20  # rendered panels (RGB, base64)
 
         def do_POST(self):
             path = urlparse(self.path).path
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                if length > self.MAX_BODY:
+                if length > (self.MAX_FIGURE if path.endswith("/api/save_figure") else self.MAX_BODY):
                     self._json({"error": "request too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                     return
                 body = json.loads(self.rfile.read(length) or b"{}")
@@ -609,6 +915,30 @@ def make_handler(store: MetricsStore, views: ViewsStore, allow_delete: bool = Tr
                 elif path.endswith("/api/settings"):
                     views.save_settings(body.get("settings"))
                     self._json({"settings": views.get_settings()})
+                    return
+                elif path.endswith("/api/save_figure") or path.endswith("/api/save_text"):
+                    if figures is None:
+                        self._json({"error": "saving figures is disabled"}, HTTPStatus.FORBIDDEN)
+                        return
+                    folder = str(body.get("folder", ""))
+                    if path.endswith("/api/save_text"):
+                        self._json({"files": [figures.save_text(folder, str(body.get("file", "")), str(body.get("text", "")))]})
+                        return
+                    text = body.get("text")
+                    if text is not None:
+                        # absolute run folders (the page only knows the run ids)
+                        dirs = []
+                        for run_id in body.get("runs") or []:
+                            try:
+                                dirs.append(f"  {run_id}: {store.run_dir(str(run_id)).resolve()}")
+                            except KeyError:
+                                dirs.append(f"  {run_id}: (not found)")
+                        if dirs:
+                            block = "Run folders:\n" + "\n".join(dirs) + "\n"
+                            head, sep, tail = text.partition("\nPanel options (JSON):")
+                            text = f"{head.rstrip()}\n\n{block}{sep}{tail}" if sep else f"{text.rstrip()}\n\n{block}"
+                    files = figures.save(folder, str(body.get("name", "")), body.get("figure"), text)
+                    self._json({"files": files, "dir": str(figures.root / safe_name(folder, "folder name", 120))})
                     return
                 elif path.endswith("/api/delete_runs"):
                     if not allow_delete:
@@ -758,6 +1088,14 @@ def main(argv=None):
         "--views-file", default="monitor_views.json",
         help="JSON file where the page's saved views are kept (default: ./monitor_views.json)",
     )
+    parser.add_argument(
+        "--images-dir", default="monitor_images",
+        help="Where the Visualizer's \"Save figures\" writes (<dir>/<group>/...; default: ./monitor_images)",
+    )
+    parser.add_argument(
+        "--figure-font", nargs="*", default=[],
+        help="Font files or folders for the saved figures (e.g. CMU Serif .ttf/.otf; ./fonts/ is always searched)",
+    )
     args = parser.parse_args(argv)
 
     roots = args.log_dir or [d for d in DEFAULT_ROOTS if os.path.isdir(d)]
@@ -771,11 +1109,14 @@ def main(argv=None):
         print("No log folder found yet; add one from the page.", file=sys.stderr)
 
     views = ViewsStore(Path(args.views_file).expanduser().resolve())
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, views, allow_delete=not args.no_delete))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(
+        store, views, allow_delete=not args.no_delete,
+        figures=FigureWriter(Path(args.images_dir).expanduser().resolve(), args.figure_font)))
     url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
     print(f"DeepRock metrics monitor on {url}")
     print(f"Watching: {', '.join(store._display(r) for r in store.roots) or '(none)'}")
     print(f"Views file: {views.path}")
+    print(f"Figures folder: {Path(args.images_dir).expanduser().resolve()}")
     if args.open:
         webbrowser.open(url)
     try:

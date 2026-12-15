@@ -693,7 +693,8 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
   - **test mIoU**: the run's `test_miou-macro` on the whole test set, for its
     checkpoint (e.g. `best_val`), as recomputed by `predict_best_runs.py`.
     Binary tasks show their main metric instead (e.g. `tgs-iou`). Hover for
-    all the test metrics.
+    all the test metrics. Predictions saved without metrics (older runs) use
+    the run's `evaluate/<ckpt>/metrics.csv`.
   - **sample mIoU · acc**: the mIoU and pixel accuracy of the sample shown.
   - Compare panels also show the A−B difference of the test metric.
 - **Compare / multi-compare tables:** besides the pixel categories (both
@@ -709,8 +710,11 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
     counts and percentages for the sample or all samples;
   - *multi-compare*: number of runs correct per pixel, or where all fail / all
     are correct.
-- **Groups:** panels sit in groups. Groups can be created, renamed,
-  reordered, duplicated and collapsed. Panels can be moved (drag or ◂ ▸),
+- **Panel layout:** each panel has its name on one row and its buttons on the
+  next. Within a group, every image starts at the same height, whatever the
+  length of the names and metrics above it. ▤ turns the panel's legend on or off.
+- **Groups:** panels sit in groups. Groups can be created, renamed (click the
+  name, or ✎), reordered, duplicated and collapsed. Panels can be moved (drag or ◂ ▸),
   copied, or moved to another group. The same run can appear in several panels
   with different views.
 - **Sample, zoom and hover:** all panels of a group with the same task/dataset
@@ -727,6 +731,25 @@ compared with `evaluate/<ckpt>/metrics.csv` (the `diff` entries in `info.yaml`).
   copies it as JSON for **Paste** (e.g. into another browser or monitor).
   Imported panels get new ids. Configs that are not in the watched log
   folders are listed (add their folder to show them).
+- **Save figures:** *Save figures…* on a group (or ⤓ on one panel) writes, on
+  the server, to `monitor_images/<folder>/` (default folder: the group name;
+  `--images-dir` changes the base):
+  - one PDF per panel and sample, named
+    `p<panel no>_<kind>[-<view>][+seis]_<runs or panel title>_s<sample>.pdf`,
+    e.g. `p03_compare_A-<run>_vs_B-<run>_s0012.pdf`. The image is embedded at
+    its own resolution;
+  - a `.txt` with the same name: group, panel number, kind and view, sample,
+    each run (id, folder, predictions, checkpoint, whole-test-set metrics,
+    sample acc / mIoU), compare pixel counts, legend colors, panel options;
+  - `group.json` (the group, for **Import**) and `index.txt` (the files).
+
+  Options: samples (e.g. `0-4, 10`; default: the sample shown), legend
+  position (top / bottom, left / center / right, or right side; default: each
+  panel's ⚙ setting, top center), width in inches, font size, panel title on
+  top. Panels with the legend off (▤) have no legend in the PDF. The text uses
+  CMU Serif when the server finds it (installed, in `./fonts/`, or
+  `--figure-font <file or folder>`), else matplotlib's Computer Modern (`cmr10`).
+  Without matplotlib, a built-in writer makes the PDF with Times.
 - **Style:** ⚙ on a panel sets its colormaps (discrete / continuous, reversed),
   value range, edges, comparison colors and more. These settings can be
   applied to the whole group or to all panels.

@@ -225,3 +225,6 @@ seismic-datasets/
 
 # Registry models smoke test (test_registry_models.py)
 logs_test_registry/
+
+# Figures saved by the monitor's Visualizer
+monitor_images/

@@ -84,7 +84,7 @@ const vzRgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 const VZ_KEY = "deeprock-viz-v1";
 const VZ_STYLE_KEYS = ["discrete", "discreteReverse", "continuous", "continuousReverse", "vmin", "vmax", "smooth",
                        "edges", "edgeColor", "ignoreColor", "opacity", "transpose", "colors", "multiMode", "legend",
-                       "seisCmap", "seisReverse", "seisClip", "seisSym", "underlay", "overlayAlpha"];
+                       "seisCmap", "seisReverse", "seisClip", "seisSym", "underlay", "overlayAlpha", "legendPos"];
 const vz = { groups: [], seq: 1, target: null, info: {}, cache: new Map(), loading: new Map(), shown: false,
              pick: { q: "", facets: {}, sort: "name" }, sel: { a: "", b: "", n: [] } };
 
@@ -94,7 +94,7 @@ function vzNewPanel(kind, items, extra = {}) {
     view: kind === "run" ? "label" : kind, title: "", probClass: 0, follow: true, sample: 0,
     discrete: "tab10", discreteReverse: false, continuous: "viridis", continuousReverse: false,
     vmin: null, vmax: null, smooth: false, edges: false, edgeColor: "#ffffff", ignoreColor: "#202020",
-    opacity: 1, transpose: false, legend: true, multiMode: "count",
+    opacity: 1, transpose: false, legend: true, legendPos: "top-center", multiMode: "count",
     colors: { both: "#4daf4a", onlyA: "#377eb8", onlyB: "#ff7f00", none: "#e41a1c" },
     // seismic (original input, `image` of the .npz): own panel kind, or under any panel
     seisCmap: "gray", seisReverse: false, seisClip: 99, seisSym: "auto", underlay: false, overlayAlpha: 0.5,
@@ -512,17 +512,23 @@ function vzStyles() {
   .vz-group { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
   .vz-group.target { border-color: var(--accent); }
   .vz-ghead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-  .vz-ghead .name { font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--ink); padding: 3px 5px; border-radius: 6px; width: 170px; font: inherit; }
-  .vz-ghead .name:hover, .vz-ghead .name:focus { border-color: var(--border-strong); }
+  .vz-ghead .name { font: inherit; font-weight: 600; border: 1px dashed var(--border); background: transparent; color: var(--ink); padding: 3px 6px;
+                    border-radius: 6px; min-width: 90px; max-width: 360px; }
+  .vz-ghead .name:hover { border-color: var(--border-strong); }
+  .vz-ghead .name:focus { border-style: solid; border-color: var(--accent); outline: none; }
   .vz-ghead .sample-num { width: 84px; flex: none; height: 28px; }
   .vz-ghead input[type=range] { width: 160px; }
   .vz-panels { display: grid; gap: 10px; padding: 10px; align-items: start; }
   .vz-panel { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; min-width: 0; }
+  .vz-top { display: flex; flex-direction: column; }   /* header + metrics strip; same height in a group (vzAlign) */
   .vz-panel.drag-over { outline: 2px dashed var(--accent); }
-  .vz-phead { display: flex; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--border); font-size: 12px; }
-  .vz-phead .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
-  .vz-phead .kind { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
-  .vz-phead .btn.icon { padding: 2px 5px; min-height: 0; font-size: 12px; }
+  .vz-phead { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .vz-phead .t { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+                 overflow-wrap: anywhere; cursor: grab; line-height: 1.3; }
+  .vz-tools { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
+  .vz-tools .kind { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); margin-right: auto; padding-right: 6px; }
+  .vz-tools .btn.icon { padding: 2px 5px; min-height: 0; font-size: 12px; }
+  .vz-tools .btn.icon[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
   .vz-view { position: relative; overflow: hidden; background: repeating-conic-gradient(var(--grid) 0 25%, transparent 0 50%) 0 0 / 14px 14px; cursor: crosshair; }
   .vz-view canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .vz-view.pixelated canvas { image-rendering: pixelated; }
@@ -541,9 +547,12 @@ function vzStyles() {
   .vz-pop .row2 { display: grid; grid-template-columns: 110px 1fr; gap: 6px; align-items: center; }
   .vz-pop .acts { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
   .vz-pop h4 { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
-  .vz-badge { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 6px; font-size: 11.5px; border-bottom: 1px solid var(--border);
+  .vz-badge { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 3px 6px; font-size: 11.5px;
               font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface); }
   .vz-badge[hidden] { display: none; }
+  .vz-top + .vz-view { border-top: 1px solid var(--border); }
+  .vz-save { width: 360px; }
+  .vz-save .files { max-height: 140px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; white-space: pre; }
   .vz-bm { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
   .vz-bm .tag { font-weight: 700; color: var(--accent); }
   .vz-bm .smp { color: var(--ink-2); }
@@ -883,8 +892,13 @@ function vzRenderScreen(keepToolbar = false) {
 // ---------------------------------------------------------------------- //
 function vzGroupNode(g, gi) {
   const node = el("section", { class: `vz-group${g.id === vz.target ? " target" : ""}`, "data-group": g.id });
-  const name = el("input", { class: "name", value: g.name, "aria-label": "Group name", title: "Group name (click to rename)" });
-  name.addEventListener("change", () => { g.name = name.value.trim() || g.name; vzSave(); });
+  const name = el("input", { class: "name", value: g.name, "aria-label": "Group name", title: "Group name: click to rename (Enter to apply)" });
+  const fitName = () => { name.style.width = `${Math.max(8, name.value.length + 2)}ch`; };
+  fitName();
+  name.addEventListener("input", fitName);
+  name.addEventListener("keydown", e => { if (e.key === "Enter") name.blur(); if (e.key === "Escape") { name.value = g.name; name.blur(); } });
+  // renamed: refresh the group lists (toolbar, "move to" menus)
+  name.addEventListener("change", () => { const v = name.value.trim(); if (v && v !== g.name) { g.name = v; vzSave(); vzRenderScreen(); } else { name.value = g.name; fitName(); } });
   const total = Math.max(0, ...g.panels.filter(p => vzDatasetKey(p) === vzGroupKey(g)).map(vzNumSamples));
   const num = el("input", { class: "input sample-num", type: "number", min: 0, value: g.sample, "aria-label": "Sample" });
   const range = el("input", { type: "range", min: 0, max: Math.max(0, total - 1), value: g.sample, "aria-label": "Sample" });
@@ -901,7 +915,7 @@ function vzGroupNode(g, gi) {
   syncZoom.addEventListener("change", () => { g.syncZoom = syncZoom.checked; vzSave(); });
   const head = el("div", { class: "vz-ghead" },
     btn(g.collapsed ? "▸" : "▾", g.collapsed ? "Expand" : "Collapse", () => { g.collapsed = !g.collapsed; vzSave(); vzRenderScreen(); }),
-    name,
+    name, btn("✎", "Rename group", () => { name.focus(); name.select(); }),
     el("span", { class: "vz-note", text: `${g.panels.length} panel(s) · ${vzGroupKey(g) || "no dataset"}` }),
     btn("◀", "Previous sample (←)", () => setSample(g.sample - 1)), num,
     el("span", { class: "vz-note", text: `/ ${Math.max(0, total - 1)}` }),
@@ -913,6 +927,7 @@ function vzGroupNode(g, gi) {
     el("span", { style: "flex:1" }),
     btn("Add here", "New panels go to this group", () => { vz.target = g.id; vzSave(); vzRenderScreen(); }, "btn ghost"),
     btn("Style ▾", "Colormaps / rendering for every panel of the group", e => vzStylePopover(e.currentTarget, g.panels[0], g), "btn ghost"),
+    btn("Save figures…", "Save every panel as a PDF (+ metadata .txt) in monitor_images/<group name>/ on the server", e => vzSavePopover(e.currentTarget, g), "btn ghost"),
     btn("↑", "Move group up", () => { if (gi > 0) { vz.groups.splice(gi - 1, 0, vz.groups.splice(gi, 1)[0]); vzSave(); vzRenderScreen(); } }),
     btn("↓", "Move group down", () => { if (gi < vz.groups.length - 1) { vz.groups.splice(gi + 1, 0, vz.groups.splice(gi, 1)[0]); vzSave(); vzRenderScreen(); } }),
     btn("⧉", "Duplicate group", () => {
@@ -972,20 +987,24 @@ function vzPanelNode(g, p, pi) {
     if (moveTo.value === "new") { to = vzNewGroup(); vz.groups.push(to); }
     vzMovePanel(p, to, to.panels.length);
   });
-  const head = el("div", { class: "vz-phead" },
-    el("span", { class: "kind", text: kindText }), title,
+  const legendBtn = btn("▤", "Legend on/off (also in saved figures)", () => { p.legend = !p.legend; legendBtn.setAttribute("aria-pressed", String(p.legend)); vzSave(); vzDrawPanel(g, p, false); });
+  legendBtn.setAttribute("aria-pressed", String(!!p.legend)); legendBtn.classList.add("lg");
+  const head = el("div", { class: "vz-phead" }, title, el("div", { class: "vz-tools" },
+    el("span", { class: "kind", text: kindText }),
     btn("⚙", "View, colormap and rendering options", e => vzStylePopover(e.currentTarget, p, null)),
+    legendBtn,
     btn("◂", "Move left", () => { if (pi > 0) vzMovePanel(p, g, pi - 1); }),
     btn("▸", "Move right", () => { if (pi < g.panels.length - 1) vzMovePanel(p, g, pi + 2); }),
     moveTo,
     btn("⧉", "Copy panel (same configs, edit its view)", () => { const c = vzClone(p); c.id = vz.seq++; g.panels.splice(pi + 1, 0, c); vzSave(); vzRenderScreen(); }),
-    btn("✕", "Remove panel", () => { g.panels.splice(pi, 1); vzSave(); vzRenderScreen(); }));
+    btn("⤓", "Save this panel as a PDF (+ metadata) in monitor_images/<group name>/", e => vzSavePopover(e.currentTarget, g, p)),
+    btn("✕", "Remove panel", () => { g.panels.splice(pi, 1); vzSave(); vzRenderScreen(); })));
   const view = el("div", { class: `vz-view${p.smooth ? "" : " pixelated"}`, style: "height:200px" },
     el("canvas"), el("div", { class: "cross" }), el("div", { class: "msg", text: "Loading…" }));
   const foot = el("div", { class: "vz-foot" },
     el("div", { class: "vz-readout", text: " " }), el("div", { class: "vz-legend" }), el("div", { class: "vz-metrics" }),
     el("div", { class: "vz-own" }));
-  node.append(head, el("div", { class: "vz-badge", hidden: true }), view, foot);
+  node.append(el("div", { class: "vz-top" }, head, el("div", { class: "vz-badge", hidden: true })), view, foot);
   vzAttachInteraction(g, p, view);
   return node;
 }
@@ -1099,6 +1118,7 @@ async function vzDrawPanel(g, p, reload = true) {
   const view = node.querySelector(".vz-view"), canvas = view.querySelector("canvas"), msg = view.querySelector(".msg");
   const foot = node.querySelector(".vz-foot");
   view.classList.toggle("pixelated", !p.smooth);
+  node.querySelector(".lg")?.setAttribute("aria-pressed", String(!!p.legend));
   const sample = vzSampleOf(p, g);
   const own = foot.querySelector(".vz-own");
   own.replaceChildren();
@@ -1144,6 +1164,18 @@ async function vzDrawPanel(g, p, reload = true) {
   } catch (e) {
     msg.hidden = false; msg.textContent = `Error: ${e.message || e}`;
   }
+  vzAlignSoon(g);
+}
+// every panel's image starts at the same height: header + metrics strip padded to the tallest of the group
+function vzAlign(g) {
+  const tops = [...document.querySelectorAll(`[data-group="${g.id}"] .vz-panel > .vz-top`)];
+  for (const t of tops) t.style.minHeight = "";
+  const max = Math.max(0, ...tops.map(t => t.offsetHeight));
+  for (const t of tops) t.style.minHeight = `${max}px`;
+}
+function vzAlignSoon(g) {
+  cancelAnimationFrame(g._alignRaf);
+  g._alignRaf = requestAnimationFrame(() => vzAlign(g));
 }
 function vzLegend(box, p, lg) {
   box.replaceChildren();
@@ -1159,6 +1191,8 @@ function vzLegend(box, p, lg) {
     box.append(el("span", { text: `${view} ${f(lg.lo)}` }), c, el("span", { text: f(lg.hi) }));
   }
 }
+const VZ_LEGEND_POS = [["top-center", "top, center"], ["top-left", "top, left"], ["top-right", "top, right"],
+  ["bottom-center", "bottom, center"], ["bottom-left", "bottom, left"], ["bottom-right", "bottom, right"], ["right", "right side"]];
 const vzPct = (a, b) => (b ? `${(100 * a / b).toFixed(2)}%` : "–");
 function vzMetrics(box, g, p, st) {
   box.replaceChildren();
@@ -1329,7 +1363,8 @@ function vzStylePopover(anchor, p, group) {
   pop.append(el("h4", { text: "Rendering" }),
     chk("smooth", "Smooth (no pixels)"), chk("transpose", "Transpose (swap axes)"),
     chk("edges", "Ground-truth boundaries"), color("edgeColor", "Boundary color"),
-    color("ignoreColor", "Ignored pixels"), chk("maskIgnored", "Mask ignored (prob views)"), chk("legend", "Legend"));
+    color("ignoreColor", "Ignored pixels"), chk("maskIgnored", "Mask ignored (prob views)"), chk("legend", "Legend"),
+    sel("legendPos", VZ_LEGEND_POS, "Legend in saved figure"));
   const op = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: p.opacity ?? 1 });
   op.addEventListener("input", () => apply("opacity", +op.value));
   pop.append(el("label", { class: "row2" }, el("span", { text: "Opacity" }), op));
@@ -1349,6 +1384,180 @@ function vzStylePopover(anchor, p, group) {
   pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 345, r.left - 150))}px`;
   pop.style.top = `${Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 6))}px`;
   setTimeout(() => document.addEventListener("pointerdown", vzPopOutside, true), 0);
+}
+
+// ---------------------------------------------------------------------- //
+// Save figures: every panel of a group (or one panel) as PDF + metadata .txt,
+// written by the server to monitor_images/<folder>/ (/api/save_figure)
+// ---------------------------------------------------------------------- //
+const VZ_SAVE_DEFAULTS = { folder: "", samples: "", widthIn: 4, fontSize: 9, title: false, legendPos: "panel" };
+// "0-4, 10, 12" -> [0,1,2,3,4,10,12]; "" -> null (each panel's current sample)
+function vzParseSamples(text) {
+  const t = String(text || "").trim();
+  if (!t) return null;
+  const out = new Set();
+  for (const part of t.split(/[\s,;]+/).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) throw new Error(`bad sample list item "${part}" (use e.g. 0-4, 10, 12)`);
+    const a = +m[1], b = m[2] != null ? +m[2] : a;
+    if (b < a || b - a > 5000) throw new Error(`bad range "${part}"`);
+    for (let i = a; i <= b; i++) out.add(i);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+const vzFileSlug = (t, max = 80) => String(t || "").replace(/\s*·\s*/g, "_").replace(/#/g, "run").replace(/[^\w.+=-]+/g, "_")
+  .replace(/_+/g, "_").replace(/^[._-]+|[._-]+$/g, "").slice(0, max);
+// p03_compare_A-<run>_vs_B-<run>_s0012: panel number (order in the group), kind/view, runs, sample
+function vzFigName(pi, p, sample) {
+  const run = j => { const it = p.items[j]; return vzFileSlug(vzRunLabel(it.run), 70) + (it.pred !== "best_val_loss" ? `_${vzFileSlug(it.pred, 20)}` : ""); };
+  const kind = (p.kind === "run" ? `run-${p.view}` : p.kind === "multi" ? `multi${p.items.length}` : p.kind) + (p.underlay && p.kind !== "seismic" ? "+seis" : "");
+  const what = p.title ? vzFileSlug(p.title, 120)
+    : p.kind === "gt" || p.kind === "seismic" ? vzFileSlug(vzDatasetKey(p).replace("/", "_"))
+    : p.kind === "compare" ? `A-${run(0)}_vs_B-${run(1)}`
+    : p.kind === "multi" ? p.items.map((_, j) => run(j)).join("_").slice(0, 120) : run(0);
+  return `p${String(pi + 1).padStart(2, "0")}_${kind}_${what}`.slice(0, 170) + `_s${String(sample).padStart(4, "0")}`;
+}
+function vzB64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+// rendered panel -> RGB as shown (transpose; opacity over white)
+function vzToRGB(r, transpose) {
+  const W = transpose ? r.H : r.W, H = transpose ? r.W : r.H, out = new Uint8Array(W * H * 3);
+  for (let y = 0; y < r.H; y++) for (let x = 0; x < r.W; x++) {
+    const s = (y * r.W + x) * 4, d = (transpose ? x * r.H + y : y * r.W + x) * 3, a = r.rgba[s + 3] / 255;
+    for (let c = 0; c < 3; c++) out[d + c] = Math.round(r.rgba[s + c] * a + 255 * (1 - a));
+  }
+  return { rgb: out, width: W, height: H };
+}
+function vzLegendSpec(p, lg) {
+  if (!p.legend || !lg) return null;
+  if (lg.type === "discrete") return { type: "discrete", colors: lg.colors.map(c => [c[0], c[1], c[2]]), labels: lg.labels.map(String) };
+  const name = lg.name || { prob: `p(class ${p.probClass})`, confidence: "max prob", entropy: "entropy (norm.)" }[p.view] || "";
+  return { type: "continuous", lut: Array.from(lg.lut), lo: lg.lo, hi: lg.hi, name };
+}
+function vzFigMeta(g, pi, p, sample, r, file, opts) {
+  const pc = v => v == null ? "–" : `${(100 * v).toFixed(2)}%`;
+  const L = [];
+  L.push("DeepRock visualizer figure", `file: ${file}.pdf`, `saved: ${new Date().toISOString()}`,
+    `group: ${g.name} (panel ${pi + 1} of ${g.panels.length})`,
+    `panel kind: ${p.kind}${p.kind === "run" ? ` (view: ${p.view}${p.view === "prob" ? `, class ${p.probClass}` : ""})` : p.kind === "multi" ? ` (${p.multiMode})` : ""}` +
+      (p.underlay && p.kind !== "seismic" ? `, over the seismic (opacity ${p.overlayAlpha})` : ""),
+    `panel title: ${vzPanelTitle(p)}`, `dataset (test set): ${vzDatasetKey(p)}`,
+    `sample: ${sample} (of ${vzNumSamples(p)}; file <run>/evaluate/<predictions>/predictions/${sample}.npz)`,
+    `image: ${r.H} x ${r.W} pixels (rows x cols)${p.transpose ? ", transposed in the figure" : ""}`,
+    `legend: ${p.legend ? (opts.legendPos === "panel" ? p.legendPos : opts.legendPos) : "off"}`, "", "Runs:");
+  const runs = r.stats.runs || [r.stats];
+  p.items.forEach((it, j) => {
+    const key = vzItemKey(it), inf = vz.info[key] || {}, tag = p.kind === "compare" ? `[${"AB"[j]}] ` : p.kind === "multi" ? `[${j + 1}] ` : "";
+    L.push(`  ${tag}${vzRunLabel(it.run)}`, `    run: ${it.run}`, `    predictions: ${it.pred}`,
+      `    checkpoint: ${inf.checkpoint || "?"} (${vzCkptName(inf)})`);
+    const m = Object.entries(inf.metrics || {});
+    if (m.length) L.push(`    test metrics (whole test set, ${inf.num_samples} samples): ${m.map(([k, v]) => `${k}=${(+v).toFixed(4)}`).join(", ")}`);
+    const s = runs[j];
+    if (p.kind !== "gt" && p.kind !== "seismic" && s && s.acc != null) L.push(`    this sample: pixel acc ${pc(s.acc)}, mIoU ${pc(s.miou)}`);
+  });
+  if (r.stats.compare) {
+    const c = r.stats.compare, tot = c.both + c.onlyA + c.onlyB + c.none;
+    L.push("", "Pixels (this sample, ignored excluded):", ...Object.entries({ "both correct": c.both, "only A correct": c.onlyA, "only B correct": c.onlyB, "both wrong": c.none })
+      .map(([k, v]) => `  ${k}: ${v} (${vzPct(v, tot)})`));
+  }
+  if (r.stats.multi) {
+    const m = r.stats.multi, tot = m.reduce((a, b) => a + b, 0);
+    L.push("", "Pixels by number of runs correct (this sample):", ...m.map((v, k) => `  ${k}/${m.length - 1}: ${v} (${vzPct(v, tot)})`));
+  }
+  if (r.legend && r.legend.type === "discrete") L.push("", "Legend colors:", ...r.legend.labels.map((l, i) => `  ${l}: ${vzRgb(r.legend.colors[i])}`));
+  if (r.legend && r.legend.type === "continuous") L.push("", `Color range: ${r.legend.lo} .. ${r.legend.hi}`);
+  L.push("", "Panel options (JSON):", vzJSON(p, 1));
+  return L.join("\n") + "\n";
+}
+async function vzSaveFigures(g, panels, opts, report) {
+  const folder = vzFileSlug(opts.folder || g.name, 120) || "group";
+  const sampleList = vzParseSamples(opts.samples);
+  await vzEnsureInfo(panels.flatMap(p => p.items));
+  const files = [], errors = [];
+  let dir = "", done = 0;
+  const jobs = [];
+  for (const p of panels) {
+    const pi = g.panels.indexOf(p), n = vzNumSamples(p);
+    for (const s of sampleList ? sampleList.filter(x => x < n) : [vzSampleOf(p, g)]) jobs.push([pi, p, s]);
+  }
+  if (!jobs.length) throw new Error("nothing to save (no panel, or the samples are beyond the test set)");
+  for (const [pi, p, s] of jobs) {
+    if (report.cancelled) break;
+    const name = vzFigName(pi, p, s);
+    try {
+      const needs = vzNeeds(p);
+      const data = await Promise.all(p.items.map((it, j) => vzSample(it, s, j === 0 ? needs : needs.filter(a => a !== "label" && a !== "image"))));
+      const r = vzRender(p, data), img = vzToRGB(r, p.transpose);
+      const res = await apiPost("api/save_figure", {
+        folder, name, runs: p.items.map(it => it.run), text: vzFigMeta(g, pi, p, s, r, name, opts),
+        figure: { width: img.width, height: img.height, rgb: vzB64(img.rgb), legend: vzLegendSpec(p, r.legend),
+                  legendPos: opts.legendPos === "panel" ? p.legendPos : opts.legendPos, widthIn: +opts.widthIn || 4,
+                  fontSize: +opts.fontSize || 9, title: opts.title ? vzPanelTitle(p) : "" },
+      });
+      dir = res.dir; files.push(`${name}.pdf`);
+    } catch (e) { errors.push(`${name}: ${e.message || e}`); }
+    report(++done, jobs.length);
+  }
+  // the group itself (importable with Import) and an index of the files
+  if (files.length) {
+    await apiPost("api/save_text", { folder, file: "group.json", text: vzJSON({ type: VZ_FILE_TYPE, version: 1, scope: "groups", exported: new Date().toISOString(), groups: [g] }, 1) });
+    const index = [`Visualizer group "${g.name}", saved ${new Date().toISOString()}`,
+      `Figures: <name>.pdf, metadata: <name>.txt; names: p<panel no>_<kind>[-<view>][+seis]_<runs | title>_s<sample>`,
+      `group.json: the group (Visualizer > Import)`, "", ...files.map(f => `  ${f}`),
+      ...(errors.length ? ["", "Not saved:", ...errors.map(e => `  ${e}`)] : [])].join("\n") + "\n";
+    await apiPost("api/save_text", { folder, file: panels.length === g.panels.length ? "index.txt" : `index_${vzStamp()}.txt`, text: index });
+  }
+  return { dir, files, errors };
+}
+function vzSavePopover(anchor, g, only = null) {
+  vzClosePopover();
+  const o = { ...VZ_SAVE_DEFAULTS, ...(g.save || {}) };
+  const panels = only ? [only] : g.panels;
+  const pop = el("div", { class: "vz-pop vz-save", role: "dialog" });
+  const inp = (k, attrs = {}) => { const i = el("input", { class: "input", value: o[k] ?? "", ...attrs }); return i; };
+  const folder = inp("folder", { placeholder: vzFileSlug(g.name, 120) || "group" });
+  const samples = inp("samples", { placeholder: "current sample of each panel" });
+  const width = inp("widthIn", { type: "number", min: 0.5, max: 30, step: 0.25 });
+  const font = inp("fontSize", { type: "number", min: 4, max: 40, step: 0.5 });
+  const title = el("input", { type: "checkbox", checked: !!o.title });
+  const lpos = el("select", { class: "select" }, el("option", { value: "panel", text: "each panel's setting (⚙)" }),
+    ...VZ_LEGEND_POS.map(([v, t]) => el("option", { value: v, text: t })));
+  lpos.value = o.legendPos;
+  const row = (label, node, tip = "") => el("label", { class: "row2", title: tip }, el("span", { text: label }), node);
+  const status = el("div", { class: "vz-note" }), list = el("div", { class: "files" });
+  const go = el("button", { class: "btn primary", type: "button", text: only ? "Save panel" : `Save ${panels.length} panel(s)` });
+  let report = null;
+  go.addEventListener("click", async () => {
+    if (report) { report.cancelled = true; return; }
+    const opts = { folder: folder.value.trim(), samples: samples.value.trim(), widthIn: +width.value || 4, fontSize: +font.value || 9,
+                   title: title.checked, legendPos: lpos.value };
+    try { vzParseSamples(opts.samples); } catch (e) { status.textContent = e.message; return; }
+    g.save = opts; vzSave();
+    report = (i, n) => { status.textContent = `Saving… ${i}/${n}`; };
+    go.textContent = "Cancel"; list.textContent = "";
+    try {
+      const res = await vzSaveFigures(g, panels, opts, report);
+      status.textContent = `${res.files.length} figure(s)${res.errors.length ? `, ${res.errors.length} error(s)` : ""}${report.cancelled ? " (cancelled)" : ""} in ${res.dir || "(nothing saved)"}`;
+      list.textContent = [...res.files, ...res.errors.map(e => `ERROR ${e}`)].join("\n");
+    } catch (e) { status.textContent = `Save failed: ${e.message || e}`; }
+    report = null; go.textContent = only ? "Save panel" : `Save ${panels.length} panel(s)`;
+  });
+  pop.append(el("b", { text: only ? `Save panel: ${vzPanelTitle(only)}` : `Save figures of "${g.name}"` }),
+    el("span", { class: "vz-note", text: "One PDF per panel and sample (image at its own resolution, legend per panel ▤), a .txt with its metadata, group.json and index.txt, in the server's monitor_images/<folder>/. Files with the same name are replaced." }),
+    row("Folder", folder, "monitor_images/<folder> (default: the group name)"),
+    row("Samples", samples, "e.g. 0-4, 10 (panels of every dataset; samples beyond a test set are skipped). Empty: the sample shown"),
+    row("Legend position", lpos), row("Width (inches)", width), row("Font size (pt)", font, "CMU Serif when the server has it, else Computer Modern (cmr10)"),
+    row("Panel title on top", title), el("div", { class: "acts" }, go, (() => { const b = el("button", { class: "btn ghost", type: "button", text: "Close" }); b.addEventListener("click", vzClosePopover); return b; })()),
+    status, list);
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 380, r.left - 150))}px`;
+  pop.style.top = `${Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 6))}px`;
+  setTimeout(() => document.addEventListener("pointerdown", vzPopOutside, true), 0);
+  folder.focus();
 }
 
 // ======================================================================

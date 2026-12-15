@@ -6,6 +6,9 @@
 #   ./monitor_metrics.sh --log-dir logs logs_fewshot --port 8060
 #   ./monitor_metrics.sh --help                           # all monitor options
 #
+# The Visualizer's "Save figures" writes to ./monitor_images/<group>/ (--images-dir DIR);
+# put CMU Serif font files in ./fonts/ (or --figure-font FILE|DIR) to use it in the PDFs.
+#
 # Then open http://localhost:<port>. From your own machine, forward the port first:
 #   ssh -L <port>:localhost:<port> <this host>
 #
